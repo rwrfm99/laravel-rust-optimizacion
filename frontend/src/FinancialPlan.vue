@@ -1,0 +1,103 @@
+<script setup>
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { PLAN_GROUPS, annualPlan, monthlyActuals, summarizePlan } from './financialPlan.js'
+
+const props = defineProps({ api: { type: Function, required: true }, house: { type: Object, required: true }, transactions: { type: Array, default: () => [] }, section: { type: String, default: 'inicio' } })
+const today = new Date()
+const month = ref(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`)
+const lines = ref([]), loading = ref(true), busy = ref(false), error = ref(''), notice = ref(''), dialog = ref(false), selectedLine = ref(null), deleteLine = ref(null)
+const form = reactive({ group: 'living', name: '', amount: '' })
+const adults = ref(null)
+let loadVersion = 0
+const validMonth = computed(() => /^\d{4}-(0[1-9]|1[0-2])$/.test(month.value) && !month.value.startsWith('0000'))
+const monthLines = computed(() => lines.value.filter(line => line.month === month.value))
+const summary = computed(() => summarizePlan(monthLines.value))
+const actuals = computed(() => monthlyActuals(props.transactions, month.value))
+const actualCategories = computed(() => {
+  const totals = new Map()
+  for (const item of props.transactions) if (item.kind === 'expense' && item.occurred_on.startsWith(month.value)) totals.set(item.category, (totals.get(item.category) || 0) + item.amount_cents)
+  return [...totals].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value)
+})
+const maxActualCategory = computed(() => Math.max(1, ...actualCategories.value.map(item => item.value)))
+const hasPlan = computed(() => monthLines.value.length > 0)
+const groups = computed(() => PLAN_GROUPS.map(group => ({ ...group, lines: monthLines.value.filter(line => line.group === group.value) })))
+const distribution = computed(() => [
+  { label: 'Manutención', value: summary.value.living, color: '#5266a9' },
+  { label: 'Deudas', value: summary.value.debt, color: '#e39671' },
+  { label: 'Envíos y otros', value: summary.value.remittance + summary.value.other, color: '#8e9dba' },
+  { label: 'Reserva de ahorro', value: summary.value.savings, color: '#5b9b85' }
+])
+const maxDistribution = computed(() => Math.max(1, ...distribution.value.map(item => item.value)))
+const annual = computed(() => validMonth.value ? annualPlan(lines.value, month.value.slice(0, 4)) : [])
+const plannedMonths = computed(() => annual.value.filter(item => item.hasPlan).length)
+const annualSavings = computed(() => annual.value.reduce((sum, item) => sum + item.totals.savings, 0))
+const annualMaximum = computed(() => Math.max(1, ...annual.value.flatMap(item => [item.totals.income, item.totals.target])))
+const monthLabel = value => { if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value || '')) return 'el mes seleccionado'; const [year, number] = value.split('-').map(Number); const date = new Date(0); date.setFullYear(year, number - 1, 1); return new Intl.DateTimeFormat('es-ES', { month: 'short', year: '2-digit' }).format(date) }
+const money = value => `${props.house.currency} ${(value / 100).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+async function load() {
+  const version = ++loadVersion, houseId = props.house.id
+  loading.value = true; error.value = ''
+  try { const result = await props.api(`/houses/${houseId}/plan-lines`); if (version === loadVersion) lines.value = result.plan_lines }
+  catch (e) { if (version === loadVersion) error.value = `No se pudo cargar el plan. ${e.message}` }
+  finally { if (version === loadVersion) loading.value = false }
+}
+function openNew(group = 'living') { selectedLine.value = null; Object.assign(form, { group, name: '', amount: '' }); error.value = ''; dialog.value = true }
+function edit(line) { selectedLine.value = line; Object.assign(form, { group: line.group, name: line.name, amount: (line.amount_cents / 100).toFixed(2) }); error.value = ''; dialog.value = true }
+function parseCents(input) {
+  const match = String(input).trim().match(/^(\d{1,10})(?:[.,](\d{1,2}))?$/)
+  if (!match) throw new Error('Introduce un importe válido con hasta dos decimales.')
+  const amount = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'))
+  if (!Number.isSafeInteger(amount) || amount > 100_000_000_000) throw new Error('El importe supera el máximo permitido.')
+  return amount
+}
+async function save() {
+  busy.value = true; error.value = ''
+  try {
+    const id = props.house.id, lineId = selectedLine.value?.id
+    const payload = { month: month.value, group: form.group, name: form.name.trim(), amount_cents: parseCents(form.amount) }
+    await props.api(`/houses/${id}/plan-lines${lineId ? `/${lineId}` : ''}`, { method: lineId ? 'PUT' : 'POST', body: JSON.stringify(payload) })
+    dialog.value = false; await load(); notice.value = 'Plan actualizado.'
+  } catch (e) { error.value = e.message } finally { busy.value = false }
+}
+async function remove() {
+  busy.value = true; error.value = ''
+  try { await props.api(`/houses/${props.house.id}/plan-lines/${deleteLine.value.id}`, { method: 'DELETE' }); deleteLine.value = null; await load(); notice.value = 'Concepto retirado del plan.' }
+  catch (e) { deleteLine.value = null; error.value = e.message } finally { busy.value = false }
+}
+watch(() => props.house.id, () => { lines.value = []; notice.value = ''; dialog.value = false; deleteLine.value = null; void load() })
+watch(month, () => { notice.value = ''; dialog.value = false })
+onMounted(load)
+</script>
+
+<template>
+  <section class="plan" aria-labelledby="plan-title">
+    <div class="plan-heading"><div><span class="overline">PLANIFICACIÓN DE LA CASA</span><h2 id="plan-title">{{ section === 'inicio' ? 'Tu panorama mensual' : 'Plan familiar' }}</h2><p>Calcula tus objetivos con ingresos y gastos previstos.</p></div><div class="plan-actions"><q-input v-model="month" outlined dense type="month" aria-label="Mes del plan" /><q-btn unelevated no-caps color="primary" icon="add" label="Añadir concepto" :disable="loading || busy || !validMonth" @click="openNew()" /></div></div>
+    <q-banner v-if="error && !dialog" class="plan-error" role="alert" rounded>{{ error }} <q-btn flat no-caps label="Reintentar" @click="load" /></q-banner><q-banner v-if="notice" class="plan-notice" role="status" rounded>{{ notice }}</q-banner>
+    <div v-if="loading" class="plan-empty" role="status">Cargando el plan…</div>
+    <div v-else-if="!validMonth" class="plan-empty" role="status">Selecciona un mes válido para ver o editar el plan.</div>
+    <template v-else-if="!error">
+      <template v-if="!hasPlan"><div class="plan-empty"><q-icon name="edit_calendar" size="28px" /><div><strong>Empieza con tu primer concepto</strong><p>Añade los ingresos, gastos y ahorro previstos para {{ monthLabel(month) }}. Son un plan, separado de tus movimientos reales.</p></div></div><div class="plan-stats actual-empty"><article><span>Ingresos registrados</span><strong>{{ money(actuals.income) }}</strong><small>{{ monthLabel(month) }}</small></article><article><span>Gastos registrados</span><strong>{{ money(actuals.expense) }}</strong><small>{{ monthLabel(month) }}</small></article><article><span>Balance registrado</span><strong>{{ money(actuals.income - actuals.expense) }}</strong><small>Ingresos menos gastos reales</small></article></div></template>
+      <template v-else>
+        <div class="plan-stats"><article><span>Ingresos previstos</span><strong>{{ money(summary.income) }}</strong><small>Por mes</small></article><article><span>Gastos previstos</span><strong>{{ money(summary.expenses) }}</strong><small>Sin la reserva de ahorro</small></article><article><span>Reserva de ahorro</span><strong>{{ money(summary.savings) }}</strong><small>Objetivo mensual</small></article><article class="featured"><span>Balance libre previsto</span><strong>{{ money(summary.balance) }}</strong><small>Después de reservar el ahorro</small></article></div>
+        <div class="plan-grid"><article class="panel"><div class="panel-heading"><div><h3>Destino mensual</h3><p>Distribución de gastos y reserva previstos.</p></div><q-icon name="bar_chart" size="22px" /></div><div class="distribution"><div v-for="item in distribution" :key="item.label" class="bar-row"><div><span>{{ item.label }}</span><strong>{{ money(item.value) }}</strong></div><div class="bar-track"><div class="bar-fill" :style="{ width: `${item.value / maxDistribution * 100}%`, background: item.color }"></div></div></div></div></article>
+          <article class="panel"><div class="panel-heading"><div><h3>Tu plan y lo registrado</h3><p>Comparación para {{ monthLabel(month) }}.</p></div><q-icon name="compare_arrows" size="22px" /></div><div class="comparison"><div><span>Ingresos previstos</span><strong>{{ money(summary.income) }}</strong></div><div><span>Ingresos registrados</span><strong>{{ money(actuals.income) }}</strong></div><div><span>Gastos previstos</span><strong>{{ money(summary.expenses) }}</strong></div><div><span>Gastos registrados</span><strong>{{ money(actuals.expense) }}</strong></div></div><p class="comparison-note">La reserva es un objetivo: no se suma a los gastos registrados.</p></article></div>
+        <article class="panel plan-insights"><div class="panel-heading"><div><h3>Objetivos del presupuesto</h3><p>Resumen de los importes previstos para {{ monthLabel(month) }}.</p></div></div><div class="comparison"><div><span>Disponible antes de ahorrar</span><strong>{{ money(summary.available) }}</strong></div><div><span>Ingreso objetivo con ahorro</span><strong>{{ money(summary.target) }}</strong></div><div><span>Disponible en un escenario sin deuda</span><strong>{{ money(summary.withoutDebt) }}</strong></div></div><q-input v-model.number="adults" outlined dense type="number" min="1" max="100" step="1" label="Adultos que aportan ingresos (opcional)" class="adult-input" /><div v-if="Number.isInteger(adults) && adults >= 1 && adults <= 100" class="comparison"><div><span>Ingreso mínimo por adulto</span><strong>{{ money(summary.expenses / adults) }}</strong></div><div><span>Ingreso objetivo por adulto</span><strong>{{ money(summary.target / adults) }}</strong></div></div><p class="comparison-note">El reparto es a partes iguales. La cantidad de adultos se usa solo para este cálculo y no se guarda.</p></article>
+
+      </template>
+      <article class="panel projection"><div class="panel-heading"><div><h3>Plan anual · {{ month.slice(0, 4) }}</h3><p>Cada mes se planifica por separado. Meses con plan: {{ plannedMonths }} de 12.</p></div><strong>{{ plannedMonths ? money(annualSavings) : 'Sin datos' }}</strong></div><p class="comparison-note">Reserva total de los meses con plan. Los meses sin datos se muestran vacíos y no se consideran cero.</p><svg v-if="plannedMonths" viewBox="0 0 580 210" role="img" :aria-label="'Comparación anual de ingresos y compromisos previstos para ' + plannedMonths + ' meses con plan'" class="projection-chart"><line x1="35" y1="180" x2="550" y2="180" stroke="#d8dfeb" /><line x1="35" y1="110" x2="550" y2="110" stroke="#edf0f5" /><line x1="35" y1="40" x2="550" y2="40" stroke="#edf0f5" /><g v-for="(point, i) in annual" :key="point.month"><template v-if="point.hasPlan"><rect :x="37 + i * 43" :y="180 - point.totals.income / annualMaximum * 140" width="14" :height="point.totals.income / annualMaximum * 140" rx="2" fill="#5266a9" /><rect :x="53 + i * 43" :y="180 - point.totals.target / annualMaximum * 140" width="14" :height="point.totals.target / annualMaximum * 140" rx="2" fill="#5b9b85" /></template><text :x="52 + i * 43" y="201" text-anchor="middle">{{ monthLabel(point.month).split(' ')[0] }}</text></g></svg><div v-if="plannedMonths" class="annual-legend"><span><i class="legend-income"></i>Ingresos previstos</span><span><i class="legend-target"></i>Gastos y reserva previstos</span></div><p v-else class="comparison-note">Todavía no hay meses planificados en este año.</p><q-expansion-item label="Ver detalle de los 12 meses" dense><div class="projection-table"><table><thead><tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Reserva</th><th>Balance libre</th><th>Reserva acumulada</th></tr></thead><tbody><tr v-for="point in annual" :key="point.month"><td>{{ monthLabel(point.month) }}</td><template v-if="point.hasPlan"><td>{{ money(point.totals.income) }}</td><td>{{ money(point.totals.expenses) }}</td><td>{{ money(point.totals.savings) }}</td><td>{{ money(point.totals.balance) }}</td><td>{{ money(point.cumulativeSavings) }}</td></template><td v-else colspan="5">Sin plan para este mes</td></tr></tbody></table></div><p class="comparison-note">El acumulado suma solo los meses que tienen plan; no es ahorro real.</p></q-expansion-item></article>
+      <article v-if="section === 'inicio'" class="panel actual-categories"><div class="panel-heading"><div><h3>Gastos registrados por categoría</h3><p>Movimientos reales de {{ monthLabel(month) }}.</p></div><q-icon name="insert_chart_outlined" size="22px" /></div><div v-if="actualCategories.length" class="distribution"><div v-for="item in actualCategories" :key="item.label" class="bar-row"><div><span>{{ item.label }}</span><strong>{{ money(item.value) }}</strong></div><div class="bar-track"><div class="bar-fill actual-fill" :style="{ width: `${item.value / maxActualCategory * 100}%` }"></div></div></div></div><p v-else class="comparison-note">No hay gastos registrados en este mes.</p></article>
+      <article class="panel plan-details"><div class="panel-heading"><div><h3>Conceptos del plan</h3><p>Importes mensuales previstos para {{ monthLabel(month) }}. Los grupos sin conceptos se calculan como cero.</p></div></div><div class="detail-groups"><section v-for="group in groups" :key="group.value" class="detail-group"><div class="detail-header"><div><q-icon :name="group.icon" size="19px" /><strong>{{ group.label }}</strong></div><q-btn flat dense round color="primary" icon="add" :aria-label="`Añadir ${group.label}`" @click="openNew(group.value)" /></div><div v-for="line in group.lines" :key="line.id" class="detail-line"><span>{{ line.name }}</span><strong class="detail-amount">{{ money(line.amount_cents) }}</strong><q-btn flat round dense icon="edit" :aria-label="`Editar ${line.name}`" @click="edit(line)" /><q-btn flat round dense icon="delete_outline" :aria-label="`Eliminar ${line.name}`" @click="deleteLine = line" /></div><p v-if="!group.lines.length" class="detail-empty">Sin conceptos</p></section></div></article>
+    </template>
+    <q-dialog v-model="dialog"><q-card class="plan-dialog"><q-card-section class="dialog-heading"><div><h3>{{ selectedLine ? 'Editar concepto' : 'Añadir concepto' }}</h3><p>Plan mensual de {{ monthLabel(month) }}.</p></div><q-btn flat round dense icon="close" aria-label="Cerrar" @click="dialog = false" /></q-card-section><q-card-section><q-banner v-if="error" class="plan-error" role="alert" rounded>{{ error }}</q-banner><q-form class="plan-form" @submit="save"><q-select v-model="form.group" :options="PLAN_GROUPS.map(g => ({ label: g.label, value: g.value }))" emit-value map-options outlined label="Tipo" /><q-input v-model="form.name" outlined label="Concepto" maxlength="150" required hint="Por ejemplo: alquiler o salario neto" /><q-input v-model="form.amount" outlined inputmode="decimal" :label="`Importe mensual en ${house.currency}`" required hint="Hasta dos decimales" /><q-btn type="submit" unelevated no-caps color="primary" label="Guardar concepto" :loading="busy" /></q-form></q-card-section></q-card></q-dialog>
+    <q-dialog :model-value="!!deleteLine" @update:model-value="value => { if (!value) deleteLine = null }"><q-card class="plan-dialog"><q-card-section><h3>Eliminar concepto</h3><p>¿Quieres retirar «{{ deleteLine?.name }}» del plan de {{ monthLabel(month) }}?</p></q-card-section><q-card-actions align="right"><q-btn flat no-caps label="Cancelar" @click="deleteLine = null" /><q-btn flat no-caps color="negative" label="Eliminar" :loading="busy" @click="remove" /></q-card-actions></q-card></q-dialog>
+  </section>
+</template>
+
+<style scoped>
+.plan{margin-top:24px;color:#24354a}.plan-heading,.panel-heading{display:flex;align-items:start;justify-content:space-between;gap:20px}.plan-heading h2{font-size:23px;line-height:1.3;font-weight:800;margin:5px 0 0}.plan-heading p,.panel-heading p,.dialog-heading p,.plan-empty p{color:#6b7889;font-size:13px;line-height:1.55;margin:5px 0 0}.overline{font-size:10px;color:#61739a;letter-spacing:1px;font-weight:700}.plan-actions{display:flex;gap:10px;align-items:start}.plan-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:18px}.plan-stats article,.panel{background:#fff;border:1px solid #e5eaf0;border-radius:14px;padding:21px}.plan-stats article{display:flex;flex-direction:column;gap:8px}.plan-stats span{font-size:12px;color:#6b7889}.plan-stats strong{font-size:21px;line-height:1.2;letter-spacing:-.4px}.plan-stats small{font-size:11px;color:#8a95a4}.plan-stats .featured{background:#173653;border-color:#173653;color:#fff}.plan-stats .featured span,.plan-stats .featured small{color:#d0dce7}.plan-grid{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin-top:15px}.panel h3,.plan-dialog h3{font-size:16px;font-weight:800;margin:0}.panel-heading>.q-icon{color:#7e8ca0}.distribution{display:grid;gap:17px;margin-top:22px}.bar-row>div:first-child{display:flex;justify-content:space-between;gap:10px;font-size:12px}.bar-track{height:9px;border-radius:5px;background:#edf1f6;margin-top:8px;overflow:hidden}.bar-fill{height:100%;border-radius:5px}.comparison{margin-top:18px;display:grid;gap:12px}.comparison div{display:flex;justify-content:space-between;gap:10px;font-size:13px}.comparison-note{font-size:12px;line-height:1.5;color:#798595;margin:16px 0 0}.projection,.plan-details{margin-top:15px}.projection .panel-heading>strong{font-size:18px;color:#2f8065}.projection-chart{display:block;width:100%;max-height:210px;margin-top:12px;overflow:visible}.projection-chart text{font-size:10px;fill:#748294}.projection-table{overflow:auto}.projection-table table{min-width:650px}.projection-table td,.projection-table th{padding:10px 12px;font-size:11px;white-space:nowrap}.detail-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:20px}.detail-group{border:1px solid #edf0f4;border-radius:10px;padding:12px}.detail-header,.detail-header>div,.detail-line{display:flex;align-items:center;gap:8px}.detail-header{justify-content:space-between;color:#425575}.detail-header strong{font-size:13px}.detail-line{padding:9px 0;border-top:1px solid #f0f2f5;font-size:12px}.detail-line span{flex:1}.detail-line .q-btn{font-size:10px}.detail-empty{font-size:12px;color:#9aa3af;margin:7px 0 0}.plan-empty{display:flex;align-items:start;gap:14px;padding:28px;margin-top:18px;background:#f1f6fb;border:1px solid #e3eaf2;border-radius:14px;color:#536b8f}.plan-empty strong{color:#28394e}.plan-error,.plan-notice{background:#fff0f0;color:#a53535;margin-top:15px}.plan-notice{background:#e6f5ec;color:#267654}.plan-dialog{width:450px;max-width:95vw;border-radius:15px;padding:10px}.dialog-heading{display:flex;justify-content:space-between}.plan-form{display:grid;gap:16px}.plan-dialog p{font-size:13px;color:#6b7889;margin:8px 0}.plan-dialog .plan-error{margin:0 0 16px}@media(max-width:900px){.plan-stats{grid-template-columns:repeat(2,1fr)}}@media(max-width:650px){.plan-heading{flex-direction:column}.plan-actions{width:100%;flex-wrap:wrap}.plan-grid,.detail-groups{grid-template-columns:1fr}.plan-stats{gap:9px}.plan-stats article,.panel{padding:17px}.plan-stats strong{font-size:18px}}
+</style>
+
+<style scoped>
+.plan-insights,.actual-categories{margin-top:15px}.actual-fill{background:#5266a9}.adult-input{max-width:340px;margin-top:18px}.actual-empty{grid-template-columns:repeat(3,1fr)}.detail-amount{text-align:right;white-space:nowrap}.annual-legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:#657488}.annual-legend span{display:flex;align-items:center;gap:6px}.annual-legend i{width:9px;height:9px;border-radius:2px}.legend-income{background:#5266a9}.legend-target{background:#5b9b85}@media(max-width:650px){.actual-empty{grid-template-columns:1fr}}
+</style>

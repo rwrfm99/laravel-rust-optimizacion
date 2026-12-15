@@ -1,5 +1,5 @@
 use crate::http::handlers::houses;
-use crate::models::{Budget, House, User};
+use crate::models::{Budget, Category, House, User};
 use laravel::auth::Authenticated;
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -38,6 +38,13 @@ pub async fn store(
     Valid(form): Valid<BudgetInput>,
 ) -> laravel::Result<Json<Value>> {
     houses::authorize(&auth, &house).await?;
+    if !Category::query()
+        .filter(Category::kind.eq("expense") & Category::name.eq(&form.category))
+        .exists()
+        .await?
+    {
+        laravel::validation::invalid!(category => "Selecciona una categoría de gastos del nomenclador.");
+    }
     let d = form.month.as_bytes();
     if d.len() != 7
         || d[4] != b'-'

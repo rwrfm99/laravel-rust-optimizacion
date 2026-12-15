@@ -1,5 +1,5 @@
 use crate::http::handlers::{catalog, houses};
-use crate::models::{House, Transaction, User};
+use crate::models::{Category, House, Transaction, User};
 use laravel::auth::Authenticated;
 use laravel::model::create;
 use laravel::prelude::*;
@@ -51,7 +51,7 @@ pub async fn store(
     }
     let category = match (form.category_key.as_deref(), form.element_key.as_deref()) {
         (Some(category_key), Some(element_key)) => {
-            let Some((category, _)) = catalog::resolve(&form.kind, category_key, element_key) else {
+            let Some((category, _)) = catalog::resolve(&form.kind, category_key, element_key).await? else {
                 laravel::validation::invalid!(element_key => "El elemento no pertenece a la categoría y tipo seleccionados.");
             };
             category.name
@@ -60,7 +60,14 @@ pub async fn store(
             let Some(category) = form.category.as_deref().filter(|value| !value.trim().is_empty()) else {
                 laravel::validation::invalid!(category => "Selecciona una categoría.");
             };
-            category
+            if !Category::query()
+                .filter(Category::kind.eq(&form.kind) & Category::name.eq(category))
+                .exists()
+                .await?
+            {
+                laravel::validation::invalid!(category => "Selecciona una categoría del nomenclador.");
+            }
+            category.to_string()
         }
         _ => laravel::validation::invalid!(element_key => "Selecciona una categoría y un elemento."),
     };
@@ -105,7 +112,7 @@ pub async fn store(
         user_id: auth.id,
         kind: &form.kind,
         description: &form.description,
-        category: category,
+        category: &category,
         element_key: form.element_key.as_deref(),
         amount_cents: form.amount_cents,
         occurred_on: &form.occurred_on

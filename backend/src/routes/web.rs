@@ -1,4 +1,7 @@
-use crate::http::handlers::{budgets, catalog, house_memberships, houses, roles, sessions, transactions, users};
+use crate::http::handlers::{
+    budgets, catalog, categories, countries, elements, house_memberships, houses, plan_lines, roles, sessions,
+    transactions, users,
+};
 use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
@@ -8,6 +11,10 @@ pub fn routes(route: &mut Router) {
     route.middleware(Authenticate).group(|route| {
         route.delete("/api/session", sessions::destroy);
         route.get("/api/catalog", catalog::index);
+        route.post("/api/categories", categories::store);
+        route.post("/api/categories/{category}/elements", elements::store);
+        route.get("/api/countries", countries::index);
+        route.put("/api/countries/{country}", countries::update);
         route.get("/api/houses", houses::index);
         route.post("/api/houses", houses::store);
         route.put("/api/houses/{house}/profile", houses::update);
@@ -21,6 +28,10 @@ pub fn routes(route: &mut Router) {
         route.post("/api/houses/{house}/transactions", transactions::store);
         route.get("/api/houses/{house}/budgets", budgets::index);
         route.post("/api/houses/{house}/budgets", budgets::store);
+        route.get("/api/houses/{house}/plan-lines", plan_lines::index);
+        route.post("/api/houses/{house}/plan-lines", plan_lines::store);
+        route.put("/api/houses/{house}/plan-lines/{plan_line}", plan_lines::update);
+        route.delete("/api/houses/{house}/plan-lines/{plan_line}", plan_lines::destroy);
         route.get("/api/users", users::index);
         route.post("/api/users", users::store);
         route.put("/api/users/{user}/role", users::update);

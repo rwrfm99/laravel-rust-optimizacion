@@ -43,7 +43,7 @@ async fn house_access_is_enforced_on_reads_and_writes(app: Application) -> larav
         .acting_as(&user)
         .await
         .assert_not_found();
-    let input = json!({"kind": "expense", "description": "Compra", "category": "Hogar", "amount_cents": 1250, "occurred_on": "2026-12-15"});
+    let input = json!({"kind": "expense", "description": "Compra", "category": "Servicios del hogar", "amount_cents": 1250, "occurred_on": "2026-12-15"});
     app.post(format!("/api/houses/{}/transactions", other.id))
         .acting_as(&user)
         .json(input.clone())
@@ -110,17 +110,17 @@ async fn assignments_and_transaction_validation_are_enforced(app: Application) -
         .await
         .assert_unprocessable();
     let movements = format!("/api/houses/{}/transactions", house.id);
-    app.post(&movements).acting_as(&user).json(json!({"kind": "expense", "description": "Prueba", "category": "Hogar", "amount_cents": -1, "occurred_on": "2026-12-15"})).await.assert_unprocessable();
-    app.post(&movements).acting_as(&user).json(json!({"kind": "expense", "description": "Prueba", "category": "Hogar", "amount_cents": 100, "occurred_on": "2026-02-30"})).await.assert_unprocessable();
+    app.post(&movements).acting_as(&user).json(json!({"kind": "expense", "description": "Prueba", "category": "Servicios del hogar", "amount_cents": -1, "occurred_on": "2026-12-15"})).await.assert_unprocessable();
+    app.post(&movements).acting_as(&user).json(json!({"kind": "expense", "description": "Prueba", "category": "Servicios del hogar", "amount_cents": 100, "occurred_on": "2026-02-30"})).await.assert_unprocessable();
     let budgets = format!("/api/houses/{}/budgets", house.id);
     app.post(&budgets)
         .acting_as(&user)
-        .json(json!({"category": "Hogar", "month": "2026-12", "amount_cents": 10000}))
+        .json(json!({"category": "Servicios del hogar", "month": "2026-12", "amount_cents": 10000}))
         .await
         .assert_ok();
     app.post(&budgets)
         .acting_as(&user)
-        .json(json!({"category": "Hogar", "month": "2026-12", "amount_cents": 12000}))
+        .json(json!({"category": "Servicios del hogar", "month": "2026-12", "amount_cents": 12000}))
         .await
         .assert_ok();
     app.get(&budgets)

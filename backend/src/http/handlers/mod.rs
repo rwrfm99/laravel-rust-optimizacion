@@ -1,7 +1,11 @@
 pub mod budgets;
 pub mod catalog;
+pub mod categories;
+pub mod countries;
+pub mod elements;
 pub mod house_memberships;
 pub mod houses;
+pub mod plan_lines;
 pub mod roles;
 pub mod sessions;
 pub mod transactions;

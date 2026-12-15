@@ -4,21 +4,19 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import PlaceSearch from './PlaceSearch.vue'
 
-const props = defineProps({ house: { type: Object, required: true }, api: { type: Function, required: true }, isAdmin: Boolean })
+const props = defineProps({ house: { type: Object, required: true }, countries: { type: Array, default: () => [] }, api: { type: Function, required: true }, isAdmin: Boolean })
 const emit = defineEmits(['updated'])
 const editing = ref(false), saving = ref(false), error = ref(''), locationError = ref(''), mapOpen = ref(false), mapElement = ref(null)
 const form = reactive({ occupants: null, location_label: '', country_code: '', latitude: null, longitude: null })
-const countries = [
-  { label: 'España', value: 'ES' }, { label: 'Venezuela', value: 'VE' }, { label: 'Colombia', value: 'CO' },
-  { label: 'México', value: 'MX' }, { label: 'Argentina', value: 'AR' }, { label: 'Chile', value: 'CL' },
-  { label: 'Perú', value: 'PE' }, { label: 'Estados Unidos', value: 'US' }, { label: 'Otro país', value: 'other' }
-]
+const countryFilter = ref('')
+const countryOptions = computed(() => props.countries.filter(country => `${country.name} ${country.code}`.toLocaleLowerCase().includes(countryFilter.value.toLocaleLowerCase())).map(country => ({ label: country.name, value: country.code })))
+function filterCountries(value, update) { update(() => { countryFilter.value = value }) }
 const countryChoice = ref(null)
 let map, marker
-const countryName = computed(() => countries.find(c => c.value === props.house.country_code)?.label || props.house.country_code)
+const countryName = computed(() => props.countries.find(c => c.code === props.house.country_code)?.name || props.house.country_code)
 function begin() {
   Object.assign(form, { occupants: props.house.occupants, location_label: props.house.location_label || '', country_code: props.house.country_code || '', latitude: props.house.latitude, longitude: props.house.longitude })
-  countryChoice.value = countries.some(c => c.value === form.country_code) ? form.country_code : (form.country_code ? 'other' : null)
+  countryChoice.value = form.country_code || null
   error.value = ''; locationError.value = ''; editing.value = true
 }
 function closeMap() { if (map) map.remove(); map = null; marker = null; mapOpen.value = false }
@@ -53,7 +51,7 @@ function selectPlace(result) {
   form.location_label = result.locationLabel
   if (result.countryCode) {
     form.country_code = result.countryCode
-    countryChoice.value = countries.some(country => country.value === result.countryCode) ? result.countryCode : 'other'
+    countryChoice.value = result.countryCode
   }
   const zoom = ['country', 'state', 'county', 'city', 'town', 'village'].includes(result.type) ? 12 : 16
   map?.setView([result.latitude, result.longitude], zoom)
@@ -68,7 +66,7 @@ async function save() {
   } catch (e) { error.value = e.message } finally { saving.value = false }
 }
 watch(() => props.house.id, close)
-watch(countryChoice, value => { if (value && value !== 'other') form.country_code = value; else if (!value) form.country_code = '' })
+watch(countryChoice, value => { form.country_code = value || '' })
 onBeforeUnmount(closeMap)
 </script>
 
@@ -80,8 +78,7 @@ onBeforeUnmount(closeMap)
       <q-banner v-if="error" class="profile-error" role="alert" rounded>{{ error }}</q-banner>
       <q-form class="profile-form" @submit="save">
         <q-input v-model.number="form.occupants" outlined type="number" min="1" max="100" step="1" label="Número de habitantes" clearable />
-        <q-select v-model="countryChoice" :options="countries" emit-value map-options outlined clearable label="País" @update:model-value="value => { if (value === 'other') form.country_code = '' }" />
-        <q-input v-if="countryChoice === 'other'" v-model="form.country_code" outlined maxlength="2" label="Código de país de dos letras" hint="Código ISO, por ejemplo: PT" />
+        <q-select v-model="countryChoice" :options="countryOptions" emit-value map-options outlined clearable use-input input-debounce="0" label="País" @filter="filterCountries" />
         <q-input v-model="form.location_label" outlined maxlength="200" label="Localidad o lugar de residencia" hint="Por ejemplo: Talavera de la Reina, Toledo" />
         <div class="map-block"><strong>Ubicación en el mapa</strong><p>Opcional. Al abrir el mapa, OpenStreetMap recibe la zona mostrada. La ubicación del dispositivo se solicita solo si pulsas el botón correspondiente.</p><q-btn v-if="!mapOpen" outline no-caps color="primary" icon="map" label="Abrir mapa" @click="openMap" /><template v-else><PlaceSearch @select="selectPlace" /><div ref="mapElement" class="map" aria-label="Mapa para seleccionar una ubicación" /><p>Haz clic en el mapa para marcar una ubicación aproximada, o escribe las coordenadas.</p><div class="map-actions"><q-btn flat no-caps color="primary" icon="my_location" label="Usar mi ubicación" @click="locate" /><q-btn flat no-caps label="Quitar punto" @click="clearLocation" /></div><p v-if="locationError" role="alert" class="profile-error-text">{{ locationError }}</p></template><div class="coordinates"><q-input v-model.number="form.latitude" outlined dense type="number" step="any" min="-90" max="90" label="Latitud" /><q-input v-model.number="form.longitude" outlined dense type="number" step="any" min="-180" max="180" label="Longitud" /></div></div>
         <q-btn type="submit" unelevated no-caps color="primary" label="Guardar datos" :loading="saving" />
