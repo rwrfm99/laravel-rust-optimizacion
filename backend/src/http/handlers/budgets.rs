@@ -3,16 +3,22 @@ use crate::models::{Budget, House, User};
 use laravel::auth::Authenticated;
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::validation::ValidatesRequest;
 use serde_json::{Value, json};
 
 #[laravel::input]
-#[validate(authenticated)]
 pub struct BudgetInput {
     #[validate(required, max_length(80))]
     category: String,
     #[validate(required, min_length(7), max_length(7))]
     month: String,
     amount_cents: i64,
+}
+
+impl ValidatesRequest for BudgetInput {
+    async fn authorize(request: &Request) -> laravel::Result<bool> {
+        houses::authorize_request(request).await
+    }
 }
 
 pub async fn index(auth: Authenticated<User>, house: House) -> laravel::Result<Json<Value>> {

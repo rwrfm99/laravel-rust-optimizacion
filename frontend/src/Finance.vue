@@ -4,6 +4,8 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 const props = defineProps({ api: { type: Function, required: true }, isAdmin: Boolean })
 const houses = ref([]), selected = ref(null), transactions = ref([]), budgets = ref([]), users = ref([]), memberships = ref([])
 const busy = ref(false), error = ref(''), message = ref(''), dialog = ref('')
+const loadingHouses = ref(true), housesLoaded = ref(false), loadingHouse = ref(false), houseReady = ref(false), houseError = ref('')
+let houseLoadVersion = 0
 const houseForm = reactive({ name: '', currency: 'USD' })
 const movement = reactive({ kind: 'expense', description: '', category: '', amount: '', occurred_on: new Date().toLocaleDateString('en-CA') })
 const budgetForm = reactive({ category: '', month: new Date().toLocaleDateString('en-CA').slice(0, 7), amount: '' })
@@ -18,20 +20,40 @@ async function run(action) {
   busy.value = true; error.value = ''; message.value = ''
   try { await action() } catch (e) { error.value = e.message } finally { busy.value = false }
 }
+function openDialog(name) { error.value = ''; dialog.value = name }
 async function loadHouses() {
   houses.value = (await props.api('/houses')).houses
   if (!houses.value.some(h => h.id === selected.value)) selected.value = houses.value[0]?.id ?? null
 }
 async function loadHouse() {
+  const version = ++houseLoadVersion
+  houseReady.value = false; houseError.value = ''
   transactions.value = []; budgets.value = []; memberships.value = []
-  if (!selected.value) return
+  if (!selected.value) { loadingHouse.value = false; return }
   const id = selected.value
-  const [data, budgetData, members] = await Promise.all([
-    props.api(`/houses/${id}/transactions`),
-    props.api(`/houses/${id}/budgets`),
-    props.isAdmin ? props.api(`/houses/${id}/memberships`) : Promise.resolve({ memberships: [] })
-  ])
-  if (selected.value === id) { transactions.value = data.transactions; budgets.value = budgetData.budgets; memberships.value = members.memberships }
+  loadingHouse.value = true
+  try {
+    const [data, budgetData, members] = await Promise.all([
+      props.api(`/houses/${id}/transactions`),
+      props.api(`/houses/${id}/budgets`),
+      props.isAdmin ? props.api(`/houses/${id}/memberships`) : Promise.resolve({ memberships: [] })
+    ])
+    if (version !== houseLoadVersion || selected.value !== id) return
+    transactions.value = data.transactions; budgets.value = budgetData.budgets; memberships.value = members.memberships
+    houseReady.value = true
+  } catch (e) {
+    if (version === houseLoadVersion && selected.value === id) houseError.value = `No se pudieron cargar los datos de esta casa. ${e.message}`
+  } finally {
+    if (version === houseLoadVersion) loadingHouse.value = false
+  }
+}
+async function loadInitial() {
+  loadingHouses.value = true; error.value = ''
+  try {
+    if (props.isAdmin) users.value = (await props.api('/users')).users
+    await loadHouses(); housesLoaded.value = true
+  } catch (e) { error.value = `No se pudo cargar la información inicial. ${e.message}` }
+  finally { loadingHouses.value = false }
 }
 async function createHouse() { await run(async () => {
   const data = await props.api('/houses', { method: 'POST', body: JSON.stringify(houseForm) })
@@ -57,23 +79,27 @@ async function addMember() { if (!member.value) return; await run(async () => {
 async function removeMember(id) { await run(async () => {
   await props.api(`/houses/${selected.value}/memberships/${id}`, { method: 'DELETE' }); await loadHouse(); message.value = 'Asignación retirada.'
 }) }
-watch(selected, () => run(loadHouse))
-onMounted(() => run(async () => { await loadHouses(); if (props.isAdmin) users.value = (await props.api('/users')).users }))
+watch(selected, () => { member.value = null; void loadHouse() }, { flush: 'sync' })
+onMounted(loadInitial)
 </script>
 
 <template>
   <div class="finance">
-    <div class="finance-top"><div><div class="eyebrow"><span></span> TU ESPACIO FINANCIERO</div><h1>Tu dinero, más claro<span class="accent">.</span></h1><p class="lead">Organiza los ingresos y gastos de cada casa en un solo lugar.</p></div><q-btn v-if="isAdmin" outline no-caps class="secondary-button" icon="add_home" label="Nueva casa" @click="dialog = 'house'" /></div>
-    <q-banner v-if="error" class="message error-message" rounded>{{ error }}</q-banner><q-banner v-if="message" class="message success-message" rounded>{{ message }}</q-banner>
-    <div v-if="houses.length" class="house-bar"><div><span class="small-label">CASA SELECCIONADA</span><q-select v-model="selected" :options="houses.map(h => ({ label: h.name, value: h.id }))" emit-value map-options borderless dense class="house-select" /></div><q-btn unelevated no-caps class="primary-button" icon="add" label="Registrar movimiento" @click="dialog = 'movement'" /></div>
+    <div class="finance-top"><div><div class="eyebrow"><span></span> TU ESPACIO FINANCIERO</div><h1>Tu dinero, más claro<span class="accent">.</span></h1><p class="lead">Organiza los ingresos y gastos de cada casa en un solo lugar.</p></div><q-btn v-if="isAdmin" outline no-caps class="secondary-button" icon="add_home" label="Nueva casa" :disable="loadingHouses || !housesLoaded || busy" @click="openDialog('house')" /></div>
+    <q-banner v-if="error && !dialog" class="message error-message" role="alert" rounded>{{ error }}</q-banner><q-banner v-if="message" class="message success-message" role="status" rounded>{{ message }}</q-banner>
+    <div v-if="loadingHouses" class="finance-empty" role="status">Cargando casas...</div>
+    <div v-else-if="!housesLoaded" class="finance-empty"><p>No se pudo obtener la lista de casas.</p><q-btn flat no-caps color="primary" label="Reintentar" @click="loadInitial" /></div>
+    <div v-else-if="houses.length" class="house-bar"><div><span class="small-label">CASA SELECCIONADA</span><q-select v-model="selected" :options="houses.map(h => ({ label: h.name, value: h.id }))" emit-value map-options borderless dense class="house-select" aria-label="Casa seleccionada" :disable="busy || !!dialog" /></div><q-btn unelevated no-caps class="primary-button" icon="add" label="Registrar movimiento" :disable="!houseReady || busy" @click="openDialog('movement')" /></div>
     <div v-else class="finance-empty"><q-icon name="home_work" size="32px" /><h2>Aún no tienes casas disponibles</h2><p>{{ isAdmin ? 'Crea una casa para empezar a registrar sus movimientos.' : 'Un administrador debe asignarte una casa para comenzar.' }}</p></div>
-    <template v-if="activeHouse">
+    <div v-if="activeHouse && loadingHouse" class="finance-empty" role="status">Cargando los datos de {{ activeHouse.name }}...</div>
+    <div v-else-if="activeHouse && houseError" class="finance-empty"><p role="alert">{{ houseError }}</p><q-btn flat no-caps color="primary" label="Reintentar" @click="loadHouse" /></div>
+    <template v-if="activeHouse && houseReady">
       <div class="finance-stats"><article><span>INGRESOS TOTALES</span><strong>{{ currency(income) }}</strong><small>Movimientos registrados</small></article><article><span>GASTOS TOTALES</span><strong>{{ currency(expense) }}</strong><small>Movimientos registrados</small></article><article class="balance"><span>BALANCE</span><strong>{{ currency(income - expense) }}</strong><small>Ingresos menos gastos</small></article></div>
-      <div class="table-card"><div class="table-heading"><div><h2>Presupuestos mensuales</h2><p>Compara tus gastos con el límite de cada categoría.</p></div><q-btn flat no-caps color="primary" icon="add" label="Añadir" @click="dialog = 'budget'" /></div><div class="member-content"><div v-for="b in budgets" :key="b.id" class="budget-row"><div><strong>{{ b.category }}</strong><span>{{ b.month }}</span></div><div class="budget-numbers">{{ currency(budgetSpent(b)) }} / {{ currency(b.amount_cents) }}<q-linear-progress :value="Math.min(budgetSpent(b) / b.amount_cents, 1)" :color="budgetSpent(b) > b.amount_cents ? 'negative' : 'primary'" rounded size="6px" /></div></div><p v-if="!budgets.length" class="member-hint">Crea un presupuesto para comenzar a planificar.</p><p v-else class="member-hint">La categoría debe coincidir exactamente con la del gasto.</p></div></div>
+      <div class="table-card"><div class="table-heading"><div><h2>Presupuestos mensuales</h2><p>Compara tus gastos con el límite de cada categoría.</p></div><q-btn flat no-caps color="primary" icon="add" label="Añadir" @click="openDialog('budget')" /></div><div class="member-content"><div v-for="b in budgets" :key="b.id" class="budget-row"><div><strong>{{ b.category }}</strong><span>{{ b.month }}</span></div><div class="budget-numbers">{{ currency(budgetSpent(b)) }} / {{ currency(b.amount_cents) }}<q-linear-progress :aria-label="`Presupuesto de ${b.category}, ${b.month}`" :aria-valuetext="`${currency(budgetSpent(b))} de ${currency(b.amount_cents)}`" :value="Math.min(budgetSpent(b) / b.amount_cents, 1)" :color="budgetSpent(b) > b.amount_cents ? 'negative' : 'primary'" rounded size="6px" /></div></div><p v-if="!budgets.length" class="member-hint">Crea un presupuesto para comenzar a planificar.</p><p v-else class="member-hint">La categoría debe coincidir exactamente con la del gasto.</p></div></div>
       <div class="table-card"><div class="table-heading"><div><h2>Movimientos</h2><p>Historial de {{ activeHouse.name }}</p></div><q-badge class="count-badge">{{ transactions.length }} registros</q-badge></div><div class="table-scroll"><table><thead><tr><th>DESCRIPCIÓN</th><th>CATEGORÍA</th><th>FECHA</th><th>IMPORTE</th></tr></thead><tbody><tr v-for="t in transactions" :key="t.id"><td><strong>{{ t.description }}</strong><span class="movement-kind">{{ t.kind === 'income' ? 'Ingreso' : 'Gasto' }}</span></td><td>{{ t.category }}</td><td>{{ t.occurred_on }}</td><td :class="t.kind === 'income' ? 'income' : 'expense'">{{ t.kind === 'income' ? '+' : '−' }} {{ currency(t.amount_cents) }}</td></tr><tr v-if="!transactions.length"><td colspan="4" class="empty">Todavía no hay movimientos. Registra el primero para ver tu balance.</td></tr></tbody></table></div></div>
-      <div v-if="isAdmin" class="table-card member-card"><div class="table-heading"><div><h2>Acceso a esta casa</h2><p>Los administradores tienen acceso a todas las casas.</p></div></div><div class="member-content"><div class="member-add"><q-select v-model="member" :options="availableUsers.map(u => ({ label: `${u.name} · ${u.email}`, value: u.id }))" emit-value map-options outlined dense label="Seleccionar usuario" class="member-select" /><q-btn unelevated no-caps class="primary-button" label="Asignar" :disable="!member || busy" @click="addMember" /></div><div v-for="m in memberships" :key="m.id" class="member-row"><span>{{ users.find(u => u.id === m.user_id)?.name || `Usuario ${m.user_id}` }}</span><q-btn flat dense no-caps color="negative" label="Retirar acceso" :disable="busy" @click="removeMember(m.id)" /></div><p v-if="!memberships.length" class="member-hint">No hay usuarios asignados todavía.</p></div></div>
+      <div v-if="isAdmin" class="table-card member-card"><div class="table-heading"><div><h2>Acceso a esta casa</h2><p>Los administradores tienen acceso a todas las casas.</p></div></div><div class="member-content"><div class="member-add"><q-select v-model="member" :options="availableUsers.map(u => ({ label: `${u.name} · ${u.email}`, value: u.id }))" emit-value map-options outlined dense label="Seleccionar usuario" class="member-select" /><q-btn unelevated no-caps class="primary-button" label="Asignar" :disable="!member || busy" @click="addMember" /></div><div v-for="m in memberships" :key="m.id" class="member-row"><span>{{ users.find(u => u.id === m.user_id)?.name || `Usuario ${m.user_id}` }}</span><q-btn flat dense no-caps color="negative" label="Retirar acceso" :aria-label="`Retirar acceso a ${users.find(u => u.id === m.user_id)?.name || `Usuario ${m.user_id}`}`" :disable="busy" @click="removeMember(m.id)" /></div><p v-if="!memberships.length" class="member-hint">No hay usuarios asignados todavía.</p></div></div>
     </template>
-    <q-dialog :model-value="!!dialog" @update:model-value="v => { if (!v) dialog = '' }"><q-card class="dialog-card"><q-card-section class="dialog-header"><div><div class="card-kicker">{{ dialog === 'house' ? 'ESPACIOS' : dialog === 'budget' ? 'PLANIFICACIÓN' : 'MOVIMIENTOS' }}</div><h2>{{ dialog === 'house' ? 'Nueva casa' : dialog === 'budget' ? 'Presupuesto mensual' : 'Registrar movimiento' }}</h2><p>{{ dialog === 'house' ? 'Cada casa tendrá sus propios movimientos y accesos.' : dialog === 'budget' ? 'Establece un límite para una categoría y un mes.' : 'Añade un ingreso o gasto manualmente.' }}</p></div><q-btn flat round dense icon="close" @click="dialog = ''" /></q-card-section><q-card-section><q-banner v-if="error" class="dialog-error" rounded>{{ error }}</q-banner><q-form v-if="dialog === 'house'" class="form-stack" @submit="createHouse"><label>Nombre<q-input v-model="houseForm.name" outlined maxlength="100" required /></label><label>Moneda (código de tres letras)<q-input v-model="houseForm.currency" outlined maxlength="3" required hint="Por ejemplo: USD, VES o EUR" /></label><q-btn type="submit" unelevated no-caps class="primary-button" label="Crear casa" :loading="busy" /></q-form><q-form v-else-if="dialog === 'budget'" class="form-stack" @submit="createBudget"><label>Categoría<q-input v-model="budgetForm.category" outlined maxlength="80" required hint="Debe coincidir con la categoría del gasto" /></label><label>Mes<q-input v-model="budgetForm.month" outlined type="month" required /></label><label>Límite en {{ activeHouse?.currency }}<q-input v-model="budgetForm.amount" outlined inputmode="decimal" required hint="Hasta dos decimales" /></label><q-btn type="submit" unelevated no-caps class="primary-button" label="Guardar presupuesto" :loading="busy" /></q-form><q-form v-else class="form-stack" @submit="createMovement"><label>Tipo<q-select v-model="movement.kind" :options="[{ label: 'Gasto', value: 'expense' }, { label: 'Ingreso', value: 'income' }]" emit-value map-options outlined /></label><label>Descripción<q-input v-model="movement.description" outlined maxlength="150" required /></label><label>Categoría<q-input v-model="movement.category" outlined maxlength="80" required /></label><label>Importe en {{ activeHouse?.currency }}<q-input v-model="movement.amount" outlined inputmode="decimal" required hint="Hasta dos decimales" /></label><label>Fecha<q-input v-model="movement.occurred_on" outlined type="date" required /></label><q-btn type="submit" unelevated no-caps class="primary-button" label="Guardar movimiento" :loading="busy" /></q-form></q-card-section></q-card></q-dialog>
+    <q-dialog :model-value="!!dialog" @update:model-value="v => { if (!v) dialog = '' }"><q-card class="dialog-card"><q-card-section class="dialog-header"><div><div class="card-kicker">{{ dialog === 'house' ? 'ESPACIOS' : dialog === 'budget' ? 'PLANIFICACIÓN' : 'MOVIMIENTOS' }}</div><h2>{{ dialog === 'house' ? 'Nueva casa' : dialog === 'budget' ? 'Presupuesto mensual' : 'Registrar movimiento' }}</h2><p>{{ dialog === 'house' ? 'Cada casa tendrá sus propios movimientos y accesos.' : dialog === 'budget' ? 'Establece un límite para una categoría y un mes.' : 'Añade un ingreso o gasto manualmente.' }}</p></div><q-btn flat round dense icon="close" aria-label="Cerrar ventana" @click="dialog = ''" /></q-card-section><q-card-section><q-banner v-if="error" class="dialog-error" role="alert" rounded>{{ error }}</q-banner><q-form v-if="dialog === 'house'" class="form-stack" @submit="createHouse"><label>Nombre<q-input aria-label="Nombre de la casa" v-model="houseForm.name" outlined maxlength="100" required /></label><label>Moneda (código de tres letras)<q-input aria-label="Moneda" v-model="houseForm.currency" outlined maxlength="3" required hint="Por ejemplo: USD, VES o EUR" /></label><q-btn type="submit" unelevated no-caps class="primary-button" label="Crear casa" :loading="busy" /></q-form><q-form v-else-if="dialog === 'budget'" class="form-stack" @submit="createBudget"><label>Categoría<q-input aria-label="Categoría del presupuesto" v-model="budgetForm.category" outlined maxlength="80" required hint="Debe coincidir con la categoría del gasto" /></label><label>Mes<q-input aria-label="Mes del presupuesto" v-model="budgetForm.month" outlined type="month" required /></label><label>Límite en {{ activeHouse?.currency }}<q-input aria-label="Límite del presupuesto" v-model="budgetForm.amount" outlined inputmode="decimal" required hint="Hasta dos decimales" /></label><q-btn type="submit" unelevated no-caps class="primary-button" label="Guardar presupuesto" :loading="busy" /></q-form><q-form v-else class="form-stack" @submit="createMovement"><label>Tipo<q-select aria-label="Tipo de movimiento" v-model="movement.kind" :options="[{ label: 'Gasto', value: 'expense' }, { label: 'Ingreso', value: 'income' }]" emit-value map-options outlined /></label><label>Descripción<q-input aria-label="Descripción" v-model="movement.description" outlined maxlength="150" required /></label><label>Categoría<q-input aria-label="Categoría del movimiento" v-model="movement.category" outlined maxlength="80" required /></label><label>Importe en {{ activeHouse?.currency }}<q-input aria-label="Importe del movimiento" v-model="movement.amount" outlined inputmode="decimal" required hint="Hasta dos decimales" /></label><label>Fecha<q-input aria-label="Fecha del movimiento" v-model="movement.occurred_on" outlined type="date" required /></label><q-btn type="submit" unelevated no-caps class="primary-button" label="Guardar movimiento" :loading="busy" /></q-form></q-card-section></q-card></q-dialog>
   </div>
 </template>
 

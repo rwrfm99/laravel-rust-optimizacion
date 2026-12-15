@@ -56,3 +56,12 @@ pub async fn authorize(user: &User, house: &House) -> laravel::Result<()> {
     }
     Ok(())
 }
+
+pub async fn authorize_request(request: &Request) -> laravel::Result<bool> {
+    let Some(user) = request.user::<User>().await? else {
+        return Ok(false);
+    };
+    let house: House = request.model("house").await?;
+    authorize(&user, &house).await?;
+    Ok(true)
+}

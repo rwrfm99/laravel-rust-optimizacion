@@ -3,10 +3,10 @@ use crate::models::{House, Transaction, User};
 use laravel::auth::Authenticated;
 use laravel::model::create;
 use laravel::prelude::*;
+use laravel::validation::ValidatesRequest;
 use serde_json::{Value, json};
 
 #[laravel::input]
-#[validate(authenticated)]
 pub struct NewTransaction {
     #[validate(required, max_length(10))]
     kind: String,
@@ -17,6 +17,12 @@ pub struct NewTransaction {
     amount_cents: i64,
     #[validate(required, min_length(10), max_length(10))]
     occurred_on: String,
+}
+
+impl ValidatesRequest for NewTransaction {
+    async fn authorize(request: &Request) -> laravel::Result<bool> {
+        houses::authorize_request(request).await
+    }
 }
 
 pub async fn index(auth: Authenticated<User>, house: House) -> laravel::Result<Json<Value>> {

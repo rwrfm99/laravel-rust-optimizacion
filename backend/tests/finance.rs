@@ -141,3 +141,50 @@ async fn assignments_and_transaction_validation_are_enforced(app: Application) -
     app.get(&budgets).acting_as(&user).await.assert_not_found();
     Ok(())
 }
+
+#[laravel::test]
+async fn inaccessible_houses_are_hidden_before_input_validation(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let allowed = create!(House {
+        name: "Casa asignada",
+        currency: "USD"
+    })
+    .await?;
+    let other = create!(House {
+        name: "Casa ajena",
+        currency: "USD"
+    })
+    .await?;
+    create!(HouseMembership {
+        house_id: allowed.id,
+        user_id: user.id
+    })
+    .await?;
+
+    for resource in ["transactions", "budgets"] {
+        let allowed_url = format!("/api/houses/{}/{resource}", allowed.id);
+        let other_url = format!("/api/houses/{}/{resource}", other.id);
+        let nonexistent_url = format!("/api/houses/999999999/{resource}");
+        app.post(&allowed_url)
+            .acting_as(&user)
+            .json(json!({}))
+            .await
+            .assert_unprocessable();
+        app.post(&other_url)
+            .acting_as(&user)
+            .json(json!({}))
+            .await
+            .assert_not_found();
+        app.post(&nonexistent_url)
+            .acting_as(&user)
+            .json(json!({}))
+            .await
+            .assert_not_found();
+        app.post(&other_url)
+            .header("Accept", "application/json")
+            .json(json!({}))
+            .await
+            .assert_unauthorized();
+    }
+    Ok(())
+}
