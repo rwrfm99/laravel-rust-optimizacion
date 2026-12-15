@@ -1,4 +1,4 @@
-use crate::http::handlers::houses;
+use crate::http::handlers::{catalog, houses};
 use crate::models::{House, Transaction, User};
 use laravel::auth::Authenticated;
 use laravel::model::create;
@@ -12,8 +12,12 @@ pub struct NewTransaction {
     kind: String,
     #[validate(required, max_length(150))]
     description: String,
-    #[validate(required, max_length(80))]
-    category: String,
+    #[validate(max_length(80))]
+    category: Option<String>,
+    #[validate(max_length(80))]
+    category_key: Option<String>,
+    #[validate(max_length(80))]
+    element_key: Option<String>,
     amount_cents: i64,
     #[validate(required, min_length(10), max_length(10))]
     occurred_on: String,
@@ -45,6 +49,21 @@ pub async fn store(
     if form.kind != "income" && form.kind != "expense" {
         laravel::validation::invalid!(kind => "Selecciona ingreso o gasto.");
     }
+    let category = match (form.category_key.as_deref(), form.element_key.as_deref()) {
+        (Some(category_key), Some(element_key)) => {
+            let Some((category, _)) = catalog::resolve(&form.kind, category_key, element_key) else {
+                laravel::validation::invalid!(element_key => "El elemento no pertenece a la categoría y tipo seleccionados.");
+            };
+            category.name
+        }
+        (None, None) => {
+            let Some(category) = form.category.as_deref().filter(|value| !value.trim().is_empty()) else {
+                laravel::validation::invalid!(category => "Selecciona una categoría.");
+            };
+            category
+        }
+        _ => laravel::validation::invalid!(element_key => "Selecciona una categoría y un elemento."),
+    };
     if form.amount_cents <= 0 || form.amount_cents > 100_000_000_000 {
         laravel::validation::invalid!(amount_cents => "Introduce un importe válido.");
     }
@@ -86,7 +105,8 @@ pub async fn store(
         user_id: auth.id,
         kind: &form.kind,
         description: &form.description,
-        category: &form.category,
+        category: category,
+        element_key: form.element_key.as_deref(),
         amount_cents: form.amount_cents,
         occurred_on: &form.occurred_on
     })

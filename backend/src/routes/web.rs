@@ -1,4 +1,4 @@
-use crate::http::handlers::{budgets, house_memberships, houses, roles, sessions, transactions, users};
+use crate::http::handlers::{budgets, catalog, house_memberships, houses, roles, sessions, transactions, users};
 use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
@@ -7,8 +7,10 @@ pub fn routes(route: &mut Router) {
     route.post("/api/session", sessions::store);
     route.middleware(Authenticate).group(|route| {
         route.delete("/api/session", sessions::destroy);
+        route.get("/api/catalog", catalog::index);
         route.get("/api/houses", houses::index);
         route.post("/api/houses", houses::store);
+        route.put("/api/houses/{house}/profile", houses::update);
         route.get("/api/houses/{house}/memberships", house_memberships::index);
         route.post("/api/houses/{house}/memberships", house_memberships::store);
         route.delete(

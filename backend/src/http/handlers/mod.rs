@@ -1,4 +1,5 @@
 pub mod budgets;
+pub mod catalog;
 pub mod house_memberships;
 pub mod houses;
 pub mod roles;
