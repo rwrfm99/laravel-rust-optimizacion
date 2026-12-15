@@ -1,0 +1,41 @@
+use crate::models::User;
+use laravel::auth::Auth;
+use laravel::hash::Password;
+use laravel::prelude::*;
+use laravel::rate_limit::{self, Limit};
+use laravel::validation::ValidRequest;
+use serde_json::{Value, json};
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct Login {
+    #[transform(lowercase)]
+    #[validate(required, email)]
+    email: String,
+    #[validate(required)]
+    password: Password,
+}
+
+pub async fn show(auth: Auth<User>) -> laravel::Result<Json<Value>> {
+    Ok(Json(json!({ "user": auth.user().await? })))
+}
+
+pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Json<Value>> {
+    let limit = Limit::per_minute(5);
+    let key = format!("login:{}|{}", login.email, login.request().ip());
+    rate_limit::check(&key, limit).await??;
+    let user = match auth.attempt(&login.email, &login.password).await {
+        Ok(user) => user,
+        Err(error) => {
+            rate_limit::hit(&key, limit).await?;
+            return Err(error);
+        }
+    };
+    rate_limit::clear(&key).await?;
+    Ok(Json(json!({ "user": user })))
+}
+
+pub async fn destroy(auth: Auth<User>) -> laravel::Result<Json<Value>> {
+    auth.logout().await?;
+    Ok(Json(json!({ "ok": true })))
+}

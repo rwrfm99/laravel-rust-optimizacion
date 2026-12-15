@@ -1,0 +1,143 @@
+use app::models::{House, HouseMembership, Transaction, User};
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use serde_json::json;
+
+#[laravel::test]
+async fn house_access_is_enforced_on_reads_and_writes(app: Application) -> laravel::Result<()> {
+    let admin = create!(User {
+        name: "Admin",
+        email: "admin-finance@example.com",
+        password: "password",
+        role: "admin"
+    })
+    .await?;
+    let user = User::factory().create().await?;
+    let allowed = create!(House {
+        name: "Casa A",
+        currency: "USD"
+    })
+    .await?;
+    let other = create!(House {
+        name: "Casa B",
+        currency: "USD"
+    })
+    .await?;
+    create!(HouseMembership {
+        house_id: allowed.id,
+        user_id: user.id
+    })
+    .await?;
+
+    app.get("/api/houses")
+        .header("Accept", "application/json")
+        .await
+        .assert_unauthorized();
+    app.get("/api/houses")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_json_fragment(json!({"name": "Casa A"}))
+        .assert_json_missing(json!({"name": "Casa B"}));
+    app.get(format!("/api/houses/{}/transactions", other.id))
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+    let input = json!({"kind": "expense", "description": "Compra", "category": "Hogar", "amount_cents": 1250, "occurred_on": "2026-12-15"});
+    app.post(format!("/api/houses/{}/transactions", other.id))
+        .acting_as(&user)
+        .json(input.clone())
+        .await
+        .assert_not_found();
+    app.post(format!("/api/houses/{}/transactions", allowed.id))
+        .acting_as(&user)
+        .json(input)
+        .await
+        .assert_ok();
+    app.get(format!("/api/houses/{}/transactions", allowed.id))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_json_fragment(json!({"description": "Compra", "amount_cents": 1250}));
+    assert_eq!(
+        Transaction::query()
+            .filter(Transaction::house_id.eq(allowed.id))
+            .count()
+            .await?,
+        1
+    );
+    app.get(format!("/api/houses/{}/transactions", other.id))
+        .acting_as(&admin)
+        .await
+        .assert_ok();
+    app.post("/api/houses")
+        .acting_as(&user)
+        .json(json!({"name": "Nueva", "currency": "USD"}))
+        .await
+        .assert_forbidden();
+    Ok(())
+}
+
+#[laravel::test]
+async fn assignments_and_transaction_validation_are_enforced(app: Application) -> laravel::Result<()> {
+    let admin = create!(User {
+        name: "Admin",
+        email: "admin-members@example.com",
+        password: "password",
+        role: "admin"
+    })
+    .await?;
+    let user = User::factory().create().await?;
+    let house = create!(House {
+        name: "Casa",
+        currency: "USD"
+    })
+    .await?;
+    let memberships = format!("/api/houses/{}/memberships", house.id);
+    app.post(&memberships)
+        .acting_as(&user)
+        .json(json!({"user_id": user.id}))
+        .await
+        .assert_forbidden();
+    app.post(&memberships)
+        .acting_as(&admin)
+        .json(json!({"user_id": user.id}))
+        .await
+        .assert_ok();
+    app.post(&memberships)
+        .acting_as(&admin)
+        .json(json!({"user_id": user.id}))
+        .await
+        .assert_unprocessable();
+    let movements = format!("/api/houses/{}/transactions", house.id);
+    app.post(&movements).acting_as(&user).json(json!({"kind": "expense", "description": "Prueba", "category": "Hogar", "amount_cents": -1, "occurred_on": "2026-12-15"})).await.assert_unprocessable();
+    app.post(&movements).acting_as(&user).json(json!({"kind": "expense", "description": "Prueba", "category": "Hogar", "amount_cents": 100, "occurred_on": "2026-02-30"})).await.assert_unprocessable();
+    let budgets = format!("/api/houses/{}/budgets", house.id);
+    app.post(&budgets)
+        .acting_as(&user)
+        .json(json!({"category": "Hogar", "month": "2026-12", "amount_cents": 10000}))
+        .await
+        .assert_ok();
+    app.post(&budgets)
+        .acting_as(&user)
+        .json(json!({"category": "Hogar", "month": "2026-12", "amount_cents": 12000}))
+        .await
+        .assert_ok();
+    app.get(&budgets)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_json_count_at("budgets", 1)
+        .assert_json_fragment(json!({"amount_cents": 12000}));
+    let membership = HouseMembership::query()
+        .filter(HouseMembership::user_id.eq(user.id))
+        .first_or_fail()
+        .await?;
+    app.delete(format!("{memberships}/{}", membership.id))
+        .acting_as(&admin)
+        .await
+        .assert_ok();
+    app.get(&movements).acting_as(&user).await.assert_not_found();
+    app.get(&budgets).acting_as(&user).await.assert_not_found();
+    Ok(())
+}
