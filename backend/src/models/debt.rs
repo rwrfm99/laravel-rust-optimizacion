@@ -11,6 +11,7 @@ pub struct Debt {
     pub due_on: Option<String>,
     pub notes: Option<String>,
     pub amount_cents: i64,
+    pub monthly_payment_cents: Option<i64>,
     pub currency: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

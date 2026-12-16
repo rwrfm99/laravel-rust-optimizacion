@@ -25,7 +25,26 @@ const adults = ref(null)
 let loadVersion = 0
 const validMonth = computed(() => /^\d{4}-(0[1-9]|1[0-2])$/.test(month.value) && !month.value.startsWith('0000'))
 const monthLines = computed(() => lines.value.filter(line => line.month === month.value))
-const summary = computed(() => summarizePlan(monthLines.value))
+const debts = ref([]), debtError = ref(''), debtDialog = ref(false), selectedDebt = ref(null), debtAmount = ref(''), debtBusy = ref(false)
+const currentMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
+const debtProjections = computed(() => month.value === currentMonth() ? debts.value.filter(d => d.currency === props.house.currency && d.monthly_payment_cents > 0).map(d => {
+  const paid = (d.payments || []).filter(p => p.paid_on.startsWith(month.value)).reduce((sum, p) => sum + p.amount_cents, 0)
+  const projected = Math.min(Math.max(0, d.monthly_payment_cents - paid), Math.max(0, d.remaining_cents))
+  return { ...d, paidThisMonth: paid, projected, planned: Math.min(d.monthly_payment_cents, paid + projected) }
+}).filter(d => d.planned > 0) : [])
+const debtOptions = computed(() => debts.value.filter(d => d.currency === props.house.currency && d.remaining_cents > 0).map(d => ({ label: d.creditor, value: d.id })))
+function selectDebt(id) { selectedDebt.value = id; const debt = debts.value.find(d => d.id === id); debtAmount.value = debt?.monthly_payment_cents ? (debt.monthly_payment_cents / 100).toFixed(2) : '' }
+async function saveDebtAmount() {
+  const debt = debts.value.find(d => d.id === selectedDebt.value)
+  if (!debt) { debtError.value = 'Selecciona una deuda.'; return }
+  debtBusy.value = true; debtError.value = ''
+  try {
+    const amount = parseCents(debtAmount.value)
+    await props.api(`/houses/${props.house.id}/debts/${debt.id}`, { method: 'PUT', body: JSON.stringify({ creditor: debt.creditor, due_on: debt.due_on, notes: debt.notes, monthly_payment_cents: amount || null }) })
+    debtDialog.value = false; await loadDebts(); notice.value = 'Cuota de deuda actualizada.'
+  } catch (e) { debtError.value = e.message } finally { debtBusy.value = false }
+}
+const summary = computed(() => summarizePlan([...monthLines.value, ...debtProjections.value.map(d => ({ group: 'debt', amount_cents: d.planned }))]))
 const actuals = computed(() => monthlyActuals(props.transactions, month.value))
 const actualCategories = computed(() => {
   const totals = new Map()
@@ -33,7 +52,7 @@ const actualCategories = computed(() => {
   return [...totals].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value)
 })
 const maxActualCategory = computed(() => Math.max(1, ...actualCategories.value.map(item => item.value)))
-const hasPlan = computed(() => monthLines.value.length > 0)
+const hasPlan = computed(() => monthLines.value.length > 0 || debtProjections.value.length > 0)
 const groups = computed(() => PLAN_GROUPS.map(group => ({
   ...group,
   lines: monthLines.value.filter(line => line.group === group.value)
@@ -64,6 +83,11 @@ async function load() {
     }
   }
   finally { if (version === loadVersion) loading.value = false }
+}
+async function loadDebts() {
+  const houseId = props.house.id
+  try { const result = await props.api(`/houses/${houseId}/debts`); if (houseId === props.house.id) { debts.value = result.debts; debtError.value = '' } }
+  catch (e) { if (houseId === props.house.id) { debts.value = []; debtError.value = 'No se pudieron cargar las cuotas de deuda.' } }
 }
 function openNew(group = 'living') {
   selectedLine.value = null
@@ -103,9 +127,10 @@ async function remove() {
   try { await props.api(`/houses/${props.house.id}/plan-lines/${deleteLine.value.id}`, { method: 'DELETE' }); deleteLine.value = null; await load(); notice.value = 'Concepto retirado del plan.' }
   catch (e) { deleteLine.value = null; error.value = e.message } finally { busy.value = false }
 }
-watch(() => props.house.id, () => { lines.value = []; notice.value = ''; dialog.value = false; deleteLine.value = null; void load() })
+watch(() => props.house.id, () => { lines.value = []; debts.value = []; selectedDebt.value = null; debtAmount.value = ''; debtDialog.value = false; notice.value = ''; dialog.value = false; deleteLine.value = null; void load(); void loadDebts() })
+watch(() => props.section, section => { if (section === 'presupuestos' || section === 'inicio') void loadDebts() })
 watch(month, () => { notice.value = ''; dialog.value = false })
-onMounted(load)
+onMounted(() => { void load(); void loadDebts() })
 </script>
 
 <template>
@@ -113,6 +138,8 @@ onMounted(load)
     <div class="plan-heading"><div><span class="overline">PLANIFICACIÓN DE LA CASA</span><h2 id="plan-title">{{ section === 'inicio' ? 'Tu panorama mensual' : 'Plan familiar' }}</h2><p>Calcula tus objetivos con ingresos y gastos previstos.</p></div><div class="plan-actions"><q-input v-model="month" outlined dense type="month" aria-label="Mes del plan" /><q-btn v-if="section === 'presupuestos'" unelevated no-caps color="primary" icon="add" label="Añadir concepto" :disable="loading || busy || !validMonth" @click="openNew()" /></div></div>
     <slot v-if="validMonth && section === 'presupuestos'" :lines="loading || (error && !dialog) ? null : monthLines" />
     <q-banner v-if="error && !dialog" class="plan-error" role="alert" rounded>{{ error }} <q-btn flat no-caps label="Reintentar" @click="load" /></q-banner><q-banner v-if="notice" class="plan-notice" role="status" rounded>{{ notice }}</q-banner>
+    <q-banner v-if="debtError" class="plan-error" role="alert">{{ debtError }} <q-btn flat no-caps label="Reintentar" @click="loadDebts" /></q-banner>
+    <q-dialog v-model="debtDialog"><q-card class="plan-dialog"><q-card-section><h3>Configurar cuota mensual</h3><p>Selecciona la deuda y el importe que planeas pagar cada mes.</p><q-banner v-if="debtError" class="plan-error" role="alert">{{ debtError }}</q-banner><q-form class="plan-form" @submit="saveDebtAmount"><q-select :model-value="selectedDebt" :options="debtOptions" emit-value map-options outlined label="Deuda" @update:model-value="selectDebt" /><q-input v-model="debtAmount" outlined inputmode="decimal" :label="`Cuota mensual en ${house.currency}`" hint="Introduce 0 para quitar la cuota" required /><q-btn type="submit" unelevated color="primary" no-caps label="Guardar cuota" :loading="debtBusy" /></q-form></q-card-section></q-card></q-dialog>
     <div v-if="loading" class="plan-empty" role="status">Cargando el plan…</div>
     <div v-else-if="!validMonth" class="plan-empty" role="status">Selecciona un mes válido para ver o editar el plan.</div>
     <template v-else-if="!error">
@@ -147,7 +174,15 @@ onMounted(load)
               <q-btn flat round dense icon="edit" :aria-label="`Editar ${line.name}`" @click="edit(line)" />
               <q-btn flat round dense icon="delete_outline" :aria-label="`Eliminar ${line.name}`" @click="deleteLine = line" />
             </div>
-            <p v-if="!group.lines.length" class="detail-empty">Sin conceptos</p>
+            <template v-if="group.value === 'debt'">
+              <div v-for="debt in debtProjections" :key="`debt-${debt.id}`" class="detail-line">
+                <span class="concept-label"><span>{{ debt.creditor }}<small>Abonado {{ money(debt.paidThisMonth) }} · Pendiente {{ money(debt.projected) }}</small></span></span>
+                <strong class="detail-amount">{{ money(debt.planned) }}</strong>
+                <q-btn flat round dense icon="edit" :aria-label="`Editar cuota de ${debt.creditor}`" @click="selectDebt(debt.id); debtDialog = true" />
+              </div>
+              <p v-if="month !== currentMonth()" class="detail-empty">Las cuotas vinculadas se muestran en el mes actual.</p>
+            </template>
+            <p v-if="!group.lines.length && (group.value !== 'debt' || !debtProjections.length)" class="detail-empty">Sin conceptos</p>
           </section>
         </div>
       </article>
@@ -160,6 +195,11 @@ onMounted(load)
         </q-card-section>
         <q-card-section>
           <q-banner v-if="error" class="plan-error" role="alert" rounded>{{ error }}</q-banner>
+          <div v-if="form.group === 'debt' && !selectedLine" class="q-mb-md">
+            <q-btn outline no-caps color="primary" icon="link" label="Vincular deuda existente"
+              @click="dialog = false; selectedDebt = null; debtAmount = ''; debtError = ''; debtDialog = true" />
+            <p>O añade un concepto manual con el formulario.</p>
+          </div>
           <q-form class="plan-form" @submit="save">
             <q-select :model-value="form.group" :options="PLAN_GROUPS" emit-value map-options outlined label="Tipo" @update:model-value="changeGroup" />
             <q-select v-if="form.group !== 'savings'" :model-value="form.category_key" :options="categoryOptions"

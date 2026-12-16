@@ -4,7 +4,7 @@ use laravel::auth::Authenticated;
 use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
-use laravel::validation::{ValidRequest, ValidatesRequest};
+use laravel::validation::{Sometimes, ValidRequest, ValidatesRequest};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -19,6 +19,7 @@ pub struct NewDebt {
     #[validate(max_length(500))]
     notes: Option<String>,
     amount_cents: i64,
+    monthly_payment_cents: Option<i64>,
     #[validate(max_length(10))]
     kind: Option<String>,
     #[validate(max_length(150))]
@@ -43,6 +44,7 @@ pub struct DebtDetails {
     due_on: Option<String>,
     #[validate(max_length(500))]
     notes: Option<String>,
+    monthly_payment_cents: Sometimes<Option<i64>>,
 }
 
 impl ValidatesRequest for DebtDetails {
@@ -90,6 +92,7 @@ pub async fn store(
 ) -> laravel::Result<Json<Value>> {
     houses::authorize(&auth, &house).await?;
     validate_details(&form.creditor, &form.occurred_on, form.due_on.as_deref())?;
+    validate_monthly(form.monthly_payment_cents)?;
     if !(1..=100_000_000_000).contains(&form.amount_cents) {
         laravel::validation::invalid!(amount_cents => "Introduce un importe válido.");
     }
@@ -103,6 +106,7 @@ pub async fn store(
             due_on: form.due_on.as_deref(),
             notes: form.notes.as_deref(),
             amount_cents: form.amount_cents,
+            monthly_payment_cents: form.monthly_payment_cents,
             currency: &house.currency,
         })
         .await?;
@@ -116,10 +120,16 @@ pub async fn update(auth: Authenticated<User>, form: ValidRequest<DebtDetails>) 
     db::transaction(async |_| {
         let mut debt = lock_debt(&auth, form.request()).await?;
         validate_details(&form.creditor, &debt.occurred_on, form.due_on.as_deref())?;
+        let monthly_payment_cents = match form.monthly_payment_cents {
+            Sometimes::Missing => debt.monthly_payment_cents,
+            Sometimes::Present(value) => value,
+        };
+        validate_monthly(monthly_payment_cents)?;
         update!(debt {
             creditor: form.creditor.trim(),
             due_on: form.due_on.as_deref(),
             notes: form.notes.as_deref(),
+            monthly_payment_cents,
         })
         .await?;
         Ok(Json(json!({ "debt": debt })))
@@ -156,6 +166,13 @@ fn validate_details(creditor: &str, occurred_on: &str, due_on: Option<&str>) -> 
     }
     if due_on.is_some_and(|date| date < occurred_on) {
         laravel::validation::invalid!(due_on => "El vencimiento no puede ser anterior al inicio de la deuda.");
+    }
+    Ok(())
+}
+
+fn validate_monthly(amount: Option<i64>) -> laravel::Result<()> {
+    if amount.is_some_and(|value| !(1..=100_000_000_000).contains(&value)) {
+        laravel::validation::invalid!(monthly_payment_cents => "Introduce una cuota mensual válida.");
     }
     Ok(())
 }

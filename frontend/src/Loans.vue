@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { debtPayload, loanStatus, localDate, paymentLimit, paymentPayload } from './loans.js'
 import MovementForm from './MovementForm.vue'
+import { parseCents } from './financialPlan.js'
 
 const props = defineProps({
   api: { type: Function, required: true },
@@ -20,7 +21,7 @@ const loading = ref(true), busy = ref(false), error = ref(''), dialogError = ref
 const dialog = ref(''), selected = ref(null)
 const selectedPayment = ref(null)
 const payment = reactive({ amount: '', paid_on: '', notes: '' })
-const details = reactive({ person: '', amount: '', occurred_on: '', due_on: '', notes: '' })
+const details = reactive({ person: '', amount: '', occurred_on: '', due_on: '', notes: '', monthly: '' })
 let version = 0
 
 const totals = computed(() => {
@@ -47,6 +48,25 @@ const money = (amount, currency = props.house.currency) => `${currency} ${(amoun
 const displayDate = value => value ? new Intl.DateTimeFormat('es-VE', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`)) : 'Sin fecha'
 const person = loan => props.debts ? loan.creditor : loan.borrower
 const recordLabel = loan => props.debts ? `deuda con ${loan.creditor}` : `préstamo de ${loan.borrower}`
+function projection(loan) {
+  const quota = loan.monthly_payment_cents
+  if (!quota || loan.remaining_cents <= 0) return null
+  const first = monthlySuggestion(loan)
+  const skip = first === 0 ? 1 : 0
+  const months = skip + (first ? 1 : 0) + Math.ceil(Math.max(0, loan.remaining_cents - first) / quota)
+  const date = new Date(); date.setDate(1); date.setMonth(date.getMonth() + months - 1)
+  const points = Array.from({ length: Math.min(months, 6) + 1 }, (_, i) => {
+    const step = Math.round(i * months / Math.min(months, 6))
+    const paid = step <= skip ? 0 : first + Math.max(0, step - skip - (first ? 1 : 0)) * quota
+    return { step, balance: Math.max(0, loan.remaining_cents - paid) }
+  })
+  return { months, points, end: Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('es-VE', { month: 'long', year: 'numeric' }).format(date) : 'fecha fuera de rango' }
+}
+function monthlySuggestion(loan) {
+  const month = localDate().slice(0, 7)
+  const paid = (loan.payments || []).filter(item => item.paid_on.startsWith(month)).reduce((sum, item) => sum + item.amount_cents, 0)
+  return Math.min(loan.remaining_cents, Math.max(0, (loan.monthly_payment_cents || 0) - paid))
+}
 
 async function load() {
   const request = ++version
@@ -69,13 +89,13 @@ function openDialog(mode, loan = null, item = null) {
   dialogError.value = ''
   if (mode === 'payment') {
     Object.assign(payment, {
-      amount: item ? (item.amount_cents / 100).toFixed(2) : '',
+      amount: item ? (item.amount_cents / 100).toFixed(2) : props.debts && monthlySuggestion(loan) ? (monthlySuggestion(loan) / 100).toFixed(2) : '',
       paid_on: item?.paid_on || localDate(), notes: item?.notes || ''
     })
   } else if (mode === 'create' || mode === 'edit') {
     Object.assign(details, {
       person: loan ? person(loan) : '', amount: '', occurred_on: loan?.occurred_on || localDate(),
-      due_on: loan?.due_on || '', notes: loan?.notes || ''
+      due_on: loan?.due_on || '', notes: loan?.notes || '', monthly: loan?.monthly_payment_cents ? (loan.monthly_payment_cents / 100).toFixed(2) : ''
     })
   }
   dialog.value = mode
@@ -136,6 +156,10 @@ async function saveDetails() {
   if (!props.debts && !details.person.trim()) throw new Error('Introduce el nombre de la persona.')
   const payload = props.debts ? debtPayload(details, loan) : {
     borrower: details.person.trim(), due_on: details.due_on || null, notes: details.notes.trim() || null
+  }
+  if (props.debts) {
+    payload.monthly_payment_cents = details.monthly.trim() ? parseCents(details.monthly) : null
+    if (payload.monthly_payment_cents === 0) throw new Error('La cuota mensual debe ser mayor que cero.')
   }
   await props.api(loan ? `${path.value}/${loan.id}` : path.value, {
     method: loan ? 'PUT' : 'POST', body: JSON.stringify(payload)
@@ -205,6 +229,17 @@ watch(path, () => {
             <div><span>Vencimiento</span><strong>{{ displayDate(loan.due_on) }}</strong></div>
           </div>
           <p v-if="loan.notes" class="loan-notes">{{ loan.notes }}</p>
+          <div v-if="debts && projection(loan)" class="projection">
+            <strong>Estimación de pago</strong>
+            <p>Cuota mensual: {{ money(loan.monthly_payment_cents, loan.currency) }} · {{ projection(loan).months }} meses · final estimado: {{ projection(loan).end }}</p>
+            <div class="projection-bar" role="img" :aria-label="`Abonado ${money(loan.paid_cents, loan.currency)} de ${money(loan.amount_cents, loan.currency)}`"><span :style="{ width: `${Math.min(100, 100 * loan.paid_cents / loan.amount_cents)}%` }"></span></div>
+            <div class="projection-chart" aria-label="Evolución estimada del saldo">
+              <div v-for="point in projection(loan).points" :key="point.step" class="projection-point">
+                <span>{{ money(point.balance, loan.currency) }}</span><div class="projection-column" :style="{ height: `${Math.max(2, point.balance / loan.remaining_cents * 80)}px` }"></div><small>{{ point.step === 0 ? 'Hoy' : `Mes ${point.step}` }}</small>
+              </div>
+            </div>
+            <small>Proyección según la cuota pendiente de este mes y cuotas completas en los meses siguientes, sin intereses ni cargos adicionales. El último pago puede ser menor.</small>
+          </div>
           <q-expansion-item :label="`Historial de abonos (${loan.payments.length})`" icon="history" dense>
             <div v-if="loan.payments.length" class="payments">
               <div v-for="item in loan.payments" :key="item.id" class="payment-row">
@@ -286,6 +321,7 @@ watch(path, () => {
             <q-input v-model="details.due_on" outlined type="date" label="Fecha de vencimiento (opcional)" aria-label="Fecha de vencimiento"
               :min="details.occurred_on" stack-label :disable="busy" />
             <q-input v-model="details.notes" outlined autogrow label="Notas (opcional)" aria-label="Notas" maxlength="500" :disable="busy" />
+            <q-input v-if="debts" v-model="details.monthly" outlined inputmode="decimal" :label="`Cuota mensual estimada en ${house.currency} (opcional)`" hint="Se utilizará para planificar los pagos" :disable="busy" />
             <q-btn type="submit" unelevated no-caps color="primary"
               :label="dialog === 'create' ? 'Guardar deuda' : 'Guardar cambios'" :loading="busy" />
           </q-form>
@@ -324,6 +360,8 @@ watch(path, () => {
 .loan-amounts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:23px 0}
 .loan-amounts div{display:flex;flex-direction:column;gap:6px;min-width:0}.loan-amounts strong{font-size:14px;overflow-wrap:anywhere}
 .loan-notes,.payment-empty,.dialog-hint{color:#637188;font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.projection{background:#f4f7fc;border-radius:10px;padding:15px;margin:14px 0;font-size:13px}.projection p{margin:6px 0}.projection small{color:#59697f}.projection-bar{height:10px;background:#d9e2f1;border-radius:8px;overflow:hidden;margin:10px 0}.projection-bar span{display:block;height:100%;background:#5266a9}
+.projection-chart{display:flex;align-items:end;gap:8px;overflow-x:auto;margin:16px 0}.projection-point{display:flex;flex:1;min-width:70px;align-items:center;flex-direction:column;justify-content:end;gap:5px;font-size:11px}.projection-column{width:32px;background:#5266a9;border-radius:4px 4px 0 0}
 .payments{padding:0 8px}.payment-row{padding:12px 0;border-top:1px solid #edf0f5;font-size:13px}.payment-row small{display:block;color:#637188;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
 .payment-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center}
 .payment-actions{display:flex}
