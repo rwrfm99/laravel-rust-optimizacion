@@ -3,389 +3,500 @@ import { computed, ref } from 'vue'
 
 const props = defineProps({
   transactions: { type: Array, default: () => [] },
-  month: { type: String, required: true },
-  currency: { type: Function, required: true }
+  month:        { type: String, required: true },
+  currency:     { type: Function, required: true }
 })
 
-// --- datos por día ---
-const dayData = computed(() => {
-  const inMonth = props.transactions.filter(t => t.occurred_on.startsWith(props.month))
-  if (!inMonth.length) return []
+// ─── utilidades de fecha ─────────────────────────────────────────────────────
+function daysInMonth(ym) {
+  const [y, m] = ym.split('-').map(Number)
+  return new Date(y, m, 0).getDate()
+}
+function todayDay() {
+  const t = new Date()
+  const ym = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`
+  return ym === props.month ? t.getDate() : null
+}
+function monthName(ym) {
+  const [y, m] = ym.split('-').map(Number)
+  const d = new Date(y, m - 1, 1)
+  const mon = new Intl.DateTimeFormat('es-ES', { month: 'long' }).format(d)
+  return `${mon.charAt(0).toUpperCase()}${mon.slice(1)}`
+}
 
+// ─── totales del mes ──────────────────────────────────────────────────────────
+const totalIncome = computed(() =>
+  props.transactions
+    .filter(t => t.occurred_on.startsWith(props.month) && t.kind === 'income')
+    .reduce((s, t) => s + t.amount_cents, 0)
+)
+const totalExpense = computed(() =>
+  props.transactions
+    .filter(t => t.occurred_on.startsWith(props.month) && t.kind === 'expense')
+    .reduce((s, t) => s + t.amount_cents, 0)
+)
+const totalBalance = computed(() => totalIncome.value - totalExpense.value)
+
+// ─── datos por día ────────────────────────────────────────────────────────────
+const days = computed(() => daysInMonth(props.month))
+
+const byDay = computed(() => {
   const map = new Map()
-  for (const t of inMonth) {
-    const day = t.occurred_on
-    if (!map.has(day)) map.set(day, { day, incomes: [], expenses: [] })
-    const entry = map.get(day)
-    if (t.kind === 'income') entry.incomes.push(t)
-    else entry.expenses.push(t)
+  for (const t of props.transactions) {
+    if (!t.occurred_on.startsWith(props.month)) continue
+    const d = Number(t.occurred_on.slice(8))
+    if (!map.has(d)) map.set(d, { incomes: [], expenses: [] })
+    const e = map.get(d)
+    if (t.kind === 'income') e.incomes.push(t)
+    else e.expenses.push(t)
   }
-
-  // ordenar por fecha y calcular saldo acumulado
-  const days = [...map.values()].sort((a, b) => a.day.localeCompare(b.day))
-  let balance = 0
-  for (const d of days) {
-    const inc = d.incomes.reduce((s, t) => s + t.amount_cents, 0)
-    const exp = d.expenses.reduce((s, t) => s + t.amount_cents, 0)
-    balance += inc - exp
-    d.totalIncome = inc
-    d.totalExpense = exp
-    d.balance = balance
+  let bal = 0
+  for (const d of [...map.keys()].sort((a, b) => a - b)) {
+    const e = map.get(d)
+    e.totalIncome  = e.incomes.reduce((s, t) => s + t.amount_cents, 0)
+    e.totalExpense = e.expenses.reduce((s, t) => s + t.amount_cents, 0)
+    bal += e.totalIncome - e.totalExpense
+    e.balance = bal
   }
-  return days
+  return map
 })
 
-const maxBar = computed(() => Math.max(1, ...dayData.value.flatMap(d => [d.totalIncome, d.totalExpense])))
-const minBalance = computed(() => Math.min(0, ...dayData.value.map(d => d.balance)))
-const maxBalance = computed(() => Math.max(1, ...dayData.value.map(d => d.balance)))
-
-// dimensiones del SVG
-const PAD_LEFT = 48
-const PAD_RIGHT = 16
-const PAD_TOP = 16
-const PAD_BOTTOM = 40
-const BAR_AREA_H = 110   // altura zona barras
-const LINE_AREA_H = 70   // altura zona línea de saldo
-const TOTAL_H = PAD_TOP + BAR_AREA_H + 20 + LINE_AREA_H + PAD_BOTTOM
-// 20 px de separación entre zonas
-
-const svgWidth = computed(() => {
-  const n = dayData.value.length
-  return Math.max(300, PAD_LEFT + PAD_RIGHT + n * 44)
+// ─── escala ───────────────────────────────────────────────────────────────────
+const absMax = computed(() => {
+  const vals = [...byDay.value.values()]
+  return Math.max(
+    1,
+    ...vals.map(d => d.totalIncome),
+    ...vals.map(d => d.totalExpense),
+    ...vals.map(d => d.balance),
+    ...vals.map(d => Math.abs(d.balance))
+  )
 })
 
-function barX(i) { return PAD_LEFT + i * 44 }
-function barY(value, max, areaH, areaTop) {
-  if (value === 0) return areaTop + areaH
-  return areaTop + areaH - (value / max) * areaH
-}
-function barH(value, max, areaH) {
-  return (value / max) * areaH
+// ─── dimensiones del viewBox (coordenadas internas, no píxeles reales) ────────
+// El SVG se renderiza con width:100% en CSS; estas son unidades internas.
+const VW     = 620   // ancho total del viewBox
+const VH     = 326   // alto total del viewBox
+const PAD_L  = 46    // para etiquetas Y
+const PAD_R  = 8
+const PAD_T  = 22
+const PAD_B  = 38    // para etiquetas X + título
+const PLOT_W = computed(() => VW - PAD_L - PAD_R)
+const PLOT_H = VH - PAD_T - PAD_B
+
+// Cero en el 60 % de la altura del área de datos
+const ZERO_Y = PAD_T + PLOT_H * 0.60
+const UP_H   = PLOT_H * 0.60    // espacio para valores positivos
+const DOWN_H = PLOT_H * 0.40    // espacio para valores negativos
+
+// X para el día d (1-based), repartido uniformemente en PLOT_W
+function xForDay(d) {
+  return PAD_L + ((d - 0.5) / days.value) * PLOT_W.value
 }
 
-// zona de la línea de saldo
-const lineTop = PAD_TOP + BAR_AREA_H + 20
-const balanceRange = computed(() => maxBalance.value - minBalance.value || 1)
+// Ancho de barra: ocupa el 55 % del paso entre días, mínimo 2 px
+const barW = computed(() => Math.max(2, (PLOT_W.value / days.value) * 0.55))
 
-function balanceY(val) {
-  // mapea [minBalance, maxBalance] → [lineTop + LINE_AREA_H, lineTop]
-  const ratio = (val - minBalance.value) / balanceRange.value
-  return lineTop + LINE_AREA_H - ratio * LINE_AREA_H
+function yUp(v)   { return ZERO_Y - (v / absMax.value) * UP_H }
+function yDown(v) { return ZERO_Y + (Math.abs(v) / absMax.value) * DOWN_H }
+
+// ─── guías Y ──────────────────────────────────────────────────────────────────
+const yGuides = computed(() => {
+  const step = niceStep(absMax.value / 4)
+  const result = []
+  for (let v = step; v <= absMax.value * 1.05; v += step) {
+    result.push({ v,  y: yUp(v)   })
+    result.push({ v: -v, y: yDown(v) })
+  }
+  return result
+})
+
+function niceStep(raw) {
+  if (!raw || !isFinite(raw)) return 1
+  const exp  = Math.pow(10, Math.floor(Math.log10(raw)))
+  const f    = raw / exp
+  const nice = f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10
+  return nice * exp
 }
 
-// línea escalonada de saldo
+function fmt(cents)      { return props.currency(cents) }
+function fmtShort(cents) {
+  const abs = Math.abs(cents) / 100
+  if (abs >= 1_000_000) return `${(abs / 1_000_000).toFixed(1)}M`
+  if (abs >= 1_000)     return `${(abs / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`
+  return abs.toFixed(0)
+}
+
+// ─── línea escalonada de saldo ────────────────────────────────────────────────
 const balancePath = computed(() => {
-  const days = dayData.value
-  if (!days.length) return ''
-  let d = ''
-  for (let i = 0; i < days.length; i++) {
-    const cx = barX(i) + 16  // centro de la barra doble (8+8+gap)
-    const cy = balanceY(days[i].balance)
+  const entries = [...byDay.value.entries()].sort((a, b) => a[0] - b[0])
+  if (!entries.length) return ''
+  let path = ''
+  for (let i = 0; i < entries.length; i++) {
+    const [d, e] = entries[i]
+    const x = xForDay(d)
+    const y = e.balance >= 0 ? yUp(e.balance) : yDown(e.balance)
     if (i === 0) {
-      d += `M ${cx} ${cy}`
+      path += `M ${x} ${y}`
     } else {
-      // escalonado: horizontal primero, luego vertical
-      const prevCx = barX(i - 1) + 16
-      d += ` H ${(prevCx + cx) / 2} V ${cy} H ${cx}`
+      path += ` H ${x} V ${y}`
     }
   }
-  return d
+  return path
 })
 
-// etiqueta de día corta (día del mes)
-function dayLabel(dateStr) {
-  return dateStr.slice(8)  // "2025-07-15" → "15"
+// ─── etiquetas eje X ──────────────────────────────────────────────────────────
+const xLabels = computed(() => {
+  const n = days.value
+  const labels = [1]
+  for (let d = 5; d <= n; d += 5) labels.push(d)
+  if (!labels.includes(n)) labels.push(n)
+  return labels
+})
+
+// ─── hoy ──────────────────────────────────────────────────────────────────────
+const today    = computed(() => todayDay())
+const todayX   = computed(() => today.value ? xForDay(today.value) : null)
+const pendingX = computed(() => {
+  if (!today.value || today.value >= days.value) return null
+  return xForDay(today.value) + (PLOT_W.value / days.value) * 0.5
+})
+const pendingW = computed(() => pendingX.value !== null
+  ? VW - PAD_R - pendingX.value
+  : 0
+)
+
+// ─── interacción ──────────────────────────────────────────────────────────────
+const active     = ref(null)
+const activeData = computed(() => active.value ? byDay.value.get(active.value) : null)
+function toggle(d) {
+  if (!byDay.value.has(d)) return
+  active.value = active.value === d ? null : d
 }
-
-// popover para desglose
-const active = ref(null)  // índice del día activo
-function toggle(i) { active.value = active.value === i ? null : i }
 function close() { active.value = null }
-
-// escala izquierda barras (2 líneas de referencia)
-function barGuideY(ratio) { return PAD_TOP + BAR_AREA_H - ratio * BAR_AREA_H }
-function balanceGuideY(ratio) { return lineTop + LINE_AREA_H - ratio * LINE_AREA_H }
-
-// formatear importe legible
-function fmt(cents) { return props.currency(cents) }
 </script>
 
 <template>
-  <article class="daily-chart-panel">
-    <div class="panel-heading">
+  <article class="dcc-panel">
+
+    <!-- cabecera -->
+    <div class="dcc-header">
       <div>
-        <h3>Movimientos del ciclo</h3>
-        <p>Ingresos, gastos y saldo diario acumulado. Pulsa una barra para ver el detalle.</p>
+        <h3 class="dcc-title">Flujo financiero mensual</h3>
+        <p class="dcc-subtitle">Ciclo del 1 al {{ days }} de {{ monthName(month) }}</p>
       </div>
-      <q-icon name="show_chart" size="22px" />
+      <q-icon name="calendar_month" size="20px" class="dcc-cal-icon" />
     </div>
 
-    <div v-if="!dayData.length" class="chart-empty">
-      No hay movimientos registrados en este mes.
+    <!-- totales -->
+    <div class="dcc-totals">
+      <div class="dcc-total">
+        <span>Ingresos</span>
+        <strong class="dcc-income">{{ fmt(totalIncome) }}</strong>
+      </div>
+      <div class="dcc-total">
+        <span>Gastos</span>
+        <strong class="dcc-expense">{{ fmt(totalExpense) }}</strong>
+      </div>
+      <div class="dcc-total">
+        <span>Disponible</span>
+        <strong :class="totalBalance >= 0 ? 'dcc-balance-pos' : 'dcc-balance-neg'">
+          {{ fmt(totalBalance) }}
+        </strong>
+      </div>
     </div>
 
-    <template v-else>
-      <div class="chart-scroll" @click.self="close">
-        <svg
-          :viewBox="`0 0 ${svgWidth} ${TOTAL_H}`"
-          :width="svgWidth"
-          :height="TOTAL_H"
-          role="img"
-          :aria-label="`Gráfico de movimientos diarios para ${month}`"
-          class="daily-svg"
-          @click.self="close"
-        >
-          <!-- guías barras -->
-          <line :x1="PAD_LEFT" :y1="barGuideY(1)" :x2="svgWidth - PAD_RIGHT" :y2="barGuideY(1)" stroke="#edf0f5" />
-          <line :x1="PAD_LEFT" :y1="barGuideY(0.5)" :x2="svgWidth - PAD_RIGHT" :y2="barGuideY(0.5)" stroke="#edf0f5" />
-          <line :x1="PAD_LEFT" :y1="barGuideY(0)" :x2="svgWidth - PAD_RIGHT" :y2="barGuideY(0)" stroke="#d8dfeb" />
-          <!-- etiqueta máximo barras -->
-          <text :x="PAD_LEFT - 4" :y="barGuideY(1) + 4" text-anchor="end" class="guide-label">{{ fmt(maxBar) }}</text>
-          <text :x="PAD_LEFT - 4" :y="barGuideY(0.5) + 4" text-anchor="end" class="guide-label">{{ fmt(maxBar / 2) }}</text>
+    <hr class="dcc-divider" />
 
-          <!-- separador entre zonas -->
-          <line :x1="PAD_LEFT" :y1="lineTop - 6" :x2="svgWidth - PAD_RIGHT" :y2="lineTop - 6" stroke="#e5eaf0" stroke-dasharray="4 3" />
-          <text :x="PAD_LEFT - 4" :y="lineTop - 2" text-anchor="end" class="zone-label">SALDO</text>
-
-          <!-- guías saldo -->
-          <line :x1="PAD_LEFT" :y1="balanceGuideY(1)" :x2="svgWidth - PAD_RIGHT" :y2="balanceGuideY(1)" stroke="#edf0f5" />
-          <line :x1="PAD_LEFT" :y1="balanceGuideY(0)" :x2="svgWidth - PAD_RIGHT" :y2="balanceGuideY(0)" stroke="#d8dfeb" />
-          <!-- etiqueta saldo máx/mín -->
-          <text :x="PAD_LEFT - 4" :y="balanceGuideY(1) + 4" text-anchor="end" class="guide-label">{{ fmt(maxBalance) }}</text>
-          <text :x="PAD_LEFT - 4" :y="balanceGuideY(0) + 4" text-anchor="end" class="guide-label">{{ fmt(minBalance) }}</text>
-
-          <!-- barras y etiquetas por día -->
-          <g v-for="(day, i) in dayData" :key="day.day">
-            <!-- zona clickable -->
-            <rect
-              :x="barX(i)"
-              :y="PAD_TOP"
-              width="36"
-              :height="BAR_AREA_H"
-              fill="transparent"
-              class="bar-hit"
-              :aria-label="`${day.day}: ingresos ${fmt(day.totalIncome)}, gastos ${fmt(day.totalExpense)}`"
-              role="button"
-              tabindex="0"
-              @click="toggle(i)"
-              @keydown.enter="toggle(i)"
-              @keydown.space.prevent="toggle(i)"
-            />
-            <!-- barra ingreso -->
-            <rect
-              v-if="day.totalIncome > 0"
-              :x="barX(i)"
-              :y="barY(day.totalIncome, maxBar, BAR_AREA_H, PAD_TOP)"
-              width="16"
-              :height="barH(day.totalIncome, maxBar, BAR_AREA_H)"
-              rx="2"
-              class="bar-income"
-              :class="{ 'bar-active': active === i }"
-            />
-            <!-- barra gasto -->
-            <rect
-              v-if="day.totalExpense > 0"
-              :x="barX(i) + 20"
-              :y="barY(day.totalExpense, maxBar, BAR_AREA_H, PAD_TOP)"
-              width="16"
-              :height="barH(day.totalExpense, maxBar, BAR_AREA_H)"
-              rx="2"
-              class="bar-expense"
-              :class="{ 'bar-active': active === i }"
-            />
-            <!-- etiqueta día -->
-            <text
-              :x="barX(i) + 18"
-              :y="PAD_TOP + BAR_AREA_H + 14"
-              text-anchor="middle"
-              class="day-label"
-              :class="{ 'day-label-active': active === i }"
-            >{{ dayLabel(day.day) }}</text>
-
-            <!-- punto saldo -->
-            <circle
-              :cx="barX(i) + 16"
-              :cy="balanceY(day.balance)"
-              r="3"
-              class="balance-dot"
-              :class="{ 'balance-dot-active': active === i }"
-            />
-          </g>
-
-          <!-- línea escalonada saldo -->
-          <path :d="balancePath" class="balance-line" fill="none" />
+    <!-- leyenda -->
+    <div class="dcc-legend">
+      <span><i class="leg-income"></i>Ingreso</span>
+      <span><i class="leg-expense"></i>Gasto</span>
+      <span class="leg-line-wrap">
+        <svg width="22" height="10" aria-hidden="true">
+          <line x1="0" y1="5" x2="22" y2="5" stroke="#2563eb" stroke-width="2"/>
+          <circle cx="11" cy="5" r="3" fill="#2563eb"/>
         </svg>
-      </div>
+        Saldo acumulado
+      </span>
+    </div>
 
-      <!-- leyenda -->
-      <div class="chart-legend">
-        <span><i class="legend-income"></i>Ingresos</span>
-        <span><i class="legend-expense"></i>Gastos</span>
-        <span><i class="legend-balance"></i>Saldo acumulado</span>
-      </div>
+    <!-- gráfico: width=100% en CSS, viewBox fijo → escala automática -->
+    <svg
+      :viewBox="`0 0 ${VW} ${VH}`"
+      preserveAspectRatio="none"
+      class="dcc-svg"
+      role="img"
+      :aria-label="`Flujo financiero diario de ${monthName(month)}`"
+      @click.self="close"
+    >
+      <!-- zona días pendientes -->
+      <rect
+        v-if="pendingX !== null"
+        :x="pendingX" :y="PAD_T"
+        :width="pendingW" :height="PLOT_H"
+        class="pending-bg"
+      />
+      <text
+        v-if="pendingX !== null"
+        :x="pendingX + pendingW / 2"
+        :y="PAD_T + PLOT_H / 2 + 6"
+        text-anchor="middle"
+        class="pending-label"
+      >Días pendientes</text>
 
-      <!-- panel desglose -->
-      <transition name="slide-down">
-        <div v-if="active !== null" class="detail-panel">
-          <div class="detail-panel-header">
-            <strong>{{ dayData[active]?.day }}</strong>
-            <q-btn flat dense round icon="close" size="sm" aria-label="Cerrar desglose" @click="close" />
-          </div>
-          <div class="detail-panel-body">
-            <!-- ingresos del día -->
-            <template v-if="dayData[active]?.incomes.length">
-              <p class="detail-kind income-kind">Ingresos</p>
-              <div v-for="t in dayData[active].incomes" :key="t.id" class="detail-row">
-                <span class="detail-desc">{{ t.description }}</span>
-                <span class="detail-amount income-amount">+&thinsp;{{ fmt(t.amount_cents) }}</span>
-              </div>
-              <div v-if="dayData[active].incomes.length > 1" class="detail-row detail-subtotal">
-                <span>Subtotal ingresos</span>
-                <span class="income-amount">+&thinsp;{{ fmt(dayData[active].totalIncome) }}</span>
-              </div>
-            </template>
-            <!-- gastos del día -->
-            <template v-if="dayData[active]?.expenses.length">
-              <p class="detail-kind expense-kind">Gastos</p>
-              <div v-for="t in dayData[active].expenses" :key="t.id" class="detail-row">
-                <span class="detail-desc">{{ t.description }}</span>
-                <span class="detail-amount expense-amount">−&thinsp;{{ fmt(t.amount_cents) }}</span>
-              </div>
-              <div v-if="dayData[active].expenses.length > 1" class="detail-row detail-subtotal">
-                <span>Subtotal gastos</span>
-                <span class="expense-amount">−&thinsp;{{ fmt(dayData[active].totalExpense) }}</span>
-              </div>
-            </template>
-            <!-- saldo tras el día -->
-            <div class="detail-row detail-balance">
-              <span>Saldo acumulado tras este día</span>
-              <span :class="dayData[active].balance >= 0 ? 'income-amount' : 'expense-amount'">
-                {{ fmt(dayData[active].balance) }}
-              </span>
+      <!-- guías horizontales -->
+      <line
+        v-for="g in yGuides" :key="`g${g.v}`"
+        :x1="PAD_L" :y1="g.y"
+        :x2="VW - PAD_R" :y2="g.y"
+        class="guide-line"
+      />
+      <!-- línea del cero -->
+      <line
+        :x1="PAD_L" :y1="ZERO_Y"
+        :x2="VW - PAD_R" :y2="ZERO_Y"
+        class="zero-line"
+      />
+
+      <!-- etiqueta 0 -->
+      <text :x="PAD_L - 4" :y="ZERO_Y + 4" text-anchor="end" class="axis-label">0</text>
+
+      <!-- etiquetas eje Y -->
+      <text
+        v-for="g in yGuides" :key="`l${g.v}`"
+        :x="PAD_L - 4" :y="g.y + 4"
+        text-anchor="end"
+        class="axis-label"
+      >{{ fmtShort(g.v * 100) }}</text>
+
+      <!-- barras e interacción por día -->
+      <g
+        v-for="d in days" :key="`d${d}`"
+        class="day-group"
+        :class="{ 'day-active': active === d }"
+        role="button"
+        tabindex="0"
+        :aria-label="byDay.has(d)
+          ? `Día ${d}: ingresos ${fmt(byDay.get(d).totalIncome)}, gastos ${fmt(byDay.get(d).totalExpense)}`
+          : `Día ${d}: sin movimientos`"
+        @click="toggle(d)"
+        @keydown.enter="toggle(d)"
+        @keydown.space.prevent="toggle(d)"
+      >
+        <!-- área de clic invisible -->
+        <rect
+          :x="xForDay(d) - PLOT_W / days / 2"
+          :y="PAD_T"
+          :width="PLOT_W / days"
+          :height="PLOT_H"
+          fill="transparent"
+        />
+        <template v-if="byDay.has(d)">
+          <!-- ingreso: sube -->
+          <rect
+            v-if="byDay.get(d).totalIncome > 0"
+            :x="xForDay(d) - barW / 2"
+            :y="yUp(byDay.get(d).totalIncome)"
+            :width="barW"
+            :height="ZERO_Y - yUp(byDay.get(d).totalIncome)"
+            rx="1.5"
+            class="bar-income"
+          />
+          <!-- gasto: baja -->
+          <rect
+            v-if="byDay.get(d).totalExpense > 0"
+            :x="xForDay(d) - barW / 2"
+            :y="ZERO_Y"
+            :width="barW"
+            :height="yDown(byDay.get(d).totalExpense) - ZERO_Y"
+            rx="1.5"
+            class="bar-expense"
+          />
+        </template>
+      </g>
+
+      <!-- línea escalonada de saldo -->
+      <path :d="balancePath" class="balance-path" fill="none" />
+
+      <!-- puntos de saldo -->
+      <circle
+        v-for="[d, e] in byDay" :key="`dot${d}`"
+        :cx="xForDay(d)"
+        :cy="e.balance >= 0 ? yUp(e.balance) : yDown(e.balance)"
+        :r="active === d ? 4.5 : 3"
+        class="balance-dot"
+        :class="{ 'dot-active': active === d }"
+      />
+
+      <!-- línea Hoy -->
+      <line
+        v-if="todayX !== null"
+        :x1="todayX" :y1="PAD_T - 8"
+        :x2="todayX" :y2="PAD_T + PLOT_H + 4"
+        class="today-line"
+      />
+      <text
+        v-if="todayX !== null"
+        :x="todayX" :y="PAD_T - 11"
+        text-anchor="middle"
+        class="today-label"
+      >Hoy</text>
+
+      <!-- etiquetas eje X -->
+      <text
+        v-for="d in xLabels" :key="`xl${d}`"
+        :x="xForDay(d)"
+        :y="PAD_T + PLOT_H + 14"
+        text-anchor="middle"
+        class="axis-label"
+      >{{ d }}</text>
+
+      <!-- título eje X -->
+      <text
+        :x="PAD_L + PLOT_W / 2"
+        :y="VH - 4"
+        text-anchor="middle"
+        class="axis-title"
+      >Días del mes</text>
+    </svg>
+
+    <!-- desglose -->
+    <transition name="slide-down">
+      <div v-if="activeData" class="dcc-detail">
+        <div class="dcc-detail-head">
+          <strong>{{ month }}-{{ String(active).padStart(2, '0') }}</strong>
+          <q-btn flat dense round icon="close" size="sm" aria-label="Cerrar desglose" @click="close" />
+        </div>
+        <div class="dcc-detail-body">
+          <template v-if="activeData.incomes.length">
+            <p class="kind-label income-kind">INGRESOS</p>
+            <div v-for="t in activeData.incomes" :key="t.id" class="mv-row">
+              <span class="mv-desc">{{ t.description }}</span>
+              <span class="mv-amt income-amt">+&thinsp;{{ fmt(t.amount_cents) }}</span>
             </div>
+            <div v-if="activeData.incomes.length > 1" class="mv-row mv-sub">
+              <span>Subtotal</span>
+              <span class="income-amt">+&thinsp;{{ fmt(activeData.totalIncome) }}</span>
+            </div>
+          </template>
+          <template v-if="activeData.expenses.length">
+            <p class="kind-label expense-kind">GASTOS</p>
+            <div v-for="t in activeData.expenses" :key="t.id" class="mv-row">
+              <span class="mv-desc">{{ t.description }}</span>
+              <span class="mv-amt expense-amt">−&thinsp;{{ fmt(t.amount_cents) }}</span>
+            </div>
+            <div v-if="activeData.expenses.length > 1" class="mv-row mv-sub">
+              <span>Subtotal</span>
+              <span class="expense-amt">−&thinsp;{{ fmt(activeData.totalExpense) }}</span>
+            </div>
+          </template>
+          <div class="mv-row mv-bal">
+            <span>Saldo acumulado hasta este día</span>
+            <span :class="activeData.balance >= 0 ? 'income-amt' : 'expense-amt'">
+              {{ fmt(activeData.balance) }}
+            </span>
           </div>
         </div>
-      </transition>
-    </template>
+      </div>
+    </transition>
+
   </article>
 </template>
 
 <style scoped>
-.daily-chart-panel {
+.dcc-panel {
   background: #fff;
   border: 1px solid #e5eaf0;
   border-radius: 14px;
-  padding: 21px;
-  margin-top: 15px;
+  padding: 22px 24px 18px;
 }
-.panel-heading {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 20px;
-}
-.panel-heading h3 { font-size: 16px; font-weight: 800; margin: 0; }
-.panel-heading p { color: #6b7889; font-size: 13px; line-height: 1.55; margin: 5px 0 0; }
-.panel-heading > .q-icon { color: #7e8ca0; }
 
-.chart-empty { font-size: 13px; color: #9aa3b2; margin-top: 18px; }
+/* cabecera */
+.dcc-header { display: flex; justify-content: space-between; align-items: flex-start; }
+.dcc-title    { font-size: 16px; font-weight: 800; margin: 0; color: #1a2235; }
+.dcc-subtitle { font-size: 13px; color: #6b7889; margin: 3px 0 0; }
+.dcc-cal-icon { color: #9ca3af; flex-shrink: 0; }
 
-.chart-scroll {
-  overflow-x: auto;
-  margin-top: 18px;
-  padding-bottom: 4px;
-}
-.daily-svg { display: block; }
+/* totales */
+.dcc-totals { display: flex; gap: 40px; margin-top: 18px; flex-wrap: wrap; }
+.dcc-total  { display: flex; flex-direction: column; gap: 2px; }
+.dcc-total span   { font-size: 13px; color: #6b7889; }
+.dcc-total strong { font-size: 22px; font-weight: 700; letter-spacing: -.3px; }
+.dcc-income      { color: #16a34a; }
+.dcc-expense     { color: #dc2626; }
+.dcc-balance-pos { color: #2563eb; }
+.dcc-balance-neg { color: #dc2626; }
 
-/* barras */
-.bar-income  { fill: #2e9b6e; }
-.bar-expense { fill: #d16a5a; }
-.bar-income.bar-active  { fill: #1e7850; }
-.bar-expense.bar-active { fill: #b04a3a; }
-.bar-hit { cursor: pointer; }
-.bar-hit:focus { outline: 2px solid #5266a9; outline-offset: -2px; }
-
-/* etiquetas SVG */
-.guide-label { font-size: 8px; fill: #9baab8; }
-.zone-label  { font-size: 7px; fill: #aab4c0; letter-spacing: .5px; }
-.day-label   { font-size: 10px; fill: #748294; }
-.day-label-active { fill: #252b3a; font-weight: 700; }
-
-/* línea saldo */
-.balance-line { stroke: #3b6bbf; stroke-width: 1.8; }
-.balance-dot  { fill: #3b6bbf; }
-.balance-dot-active { fill: #1a4a99; r: 4; }
+.dcc-divider { border: none; border-top: 1px solid #e8edf4; margin: 18px 0 14px; }
 
 /* leyenda */
-.chart-legend {
-  display: flex;
-  gap: 18px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: #657488;
-  margin-top: 10px;
-}
-.chart-legend span { display: flex; align-items: center; gap: 6px; }
-.chart-legend i    { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-.legend-income  { background: #2e9b6e; }
-.legend-expense { background: #d16a5a; }
-.legend-balance { background: #3b6bbf; border-radius: 50%; }
+.dcc-legend { display: flex; gap: 20px; flex-wrap: wrap; font-size: 12px; color: #4b5563; margin-bottom: 10px; align-items: center; }
+.dcc-legend span { display: flex; align-items: center; gap: 6px; }
+.leg-income,
+.leg-expense { width: 12px; height: 12px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
+.leg-income  { background: #16a34a; }
+.leg-expense { background: #dc2626; }
+.leg-line-wrap { display: flex; align-items: center; gap: 6px; }
 
-/* panel desglose */
-.detail-panel {
-  margin-top: 14px;
-  border: 1px solid #e0e6f0;
-  border-radius: 10px;
-  overflow: hidden;
-}
-.detail-panel-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px 14px;
-  background: #f5f7fb;
-  border-bottom: 1px solid #e8edf4;
-  font-size: 13px;
-}
-.detail-panel-body { padding: 10px 14px 14px; }
-.detail-kind {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: .8px;
-  margin: 10px 0 6px;
-}
-.income-kind  { color: #2e9b6e; }
-.expense-kind { color: #d16a5a; }
-.detail-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
-  padding: 3px 0;
-}
-.detail-desc   { color: #3a4555; overflow-wrap: anywhere; }
-.detail-amount { white-space: nowrap; font-weight: 600; }
-.income-amount  { color: #17875e; }
-.expense-amount { color: #c44f3f; }
-.detail-subtotal {
-  border-top: 1px solid #edf0f5;
-  margin-top: 4px;
-  padding-top: 6px;
-  font-size: 12px;
-  color: #667085;
-}
-.detail-balance {
-  border-top: 1px dashed #d8e0ea;
-  margin-top: 10px;
-  padding-top: 10px;
-  font-size: 13px;
-  font-weight: 700;
-  color: #252b3a;
+/* SVG: ocupa todo el ancho del panel, altura fija proporcional */
+.dcc-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  /* preserveAspectRatio="none" en el elemento, así las coords internas
+     se estiran al ancho real sin overflow horizontal */
 }
 
-/* animación apertura */
+/* elementos SVG */
+.pending-bg    { fill: #f3f4f6; }
+.pending-label { font-size: 14px; fill: #9ca3af; font-weight: 500; pointer-events: none; }
+.guide-line    { stroke: #e5e7eb; stroke-width: 1; }
+.zero-line     { stroke: #9ca3af; stroke-width: 1.2; }
+.axis-label    { font-size: 9px; fill: #6b7280; }
+.axis-title    { font-size: 10px; fill: #6b7280; font-weight: 600; }
+.today-line    { stroke: #6b7280; stroke-width: 1.2; stroke-dasharray: 5 3; }
+.today-label   { font-size: 10px; fill: #374151; font-weight: 600; }
+
+.bar-income    { fill: #16a34a; }
+.bar-expense   { fill: #dc2626; }
+.day-group     { cursor: pointer; }
+.day-group:focus { outline: none; }
+.day-group:focus-visible .bar-income,
+.day-group:focus-visible .bar-expense { opacity: .7; }
+.day-active .bar-income  { fill: #15803d; }
+.day-active .bar-expense { fill: #b91c1c; }
+
+.balance-path { stroke: #2563eb; stroke-width: 2; }
+.balance-dot  { fill: #2563eb; }
+.dot-active   { fill: #1d4ed8; }
+
+/* desglose */
+.dcc-detail { margin-top: 14px; border: 1px solid #e0e6f0; border-radius: 10px; overflow: hidden; }
+.dcc-detail-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 9px 14px; background: #f8f9fb; border-bottom: 1px solid #e8edf4; font-size: 13px;
+}
+.dcc-detail-body { padding: 10px 14px 14px; }
+.kind-label { font-size: 10px; font-weight: 700; letter-spacing: .8px; margin: 10px 0 5px; }
+.income-kind  { color: #16a34a; }
+.expense-kind { color: #dc2626; }
+.mv-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 2px 0; }
+.mv-desc { color: #374151; overflow-wrap: anywhere; }
+.mv-amt  { white-space: nowrap; font-weight: 600; }
+.income-amt  { color: #16a34a; }
+.expense-amt { color: #dc2626; }
+.mv-sub { border-top: 1px solid #edf0f5; margin-top: 4px; padding-top: 5px; font-size: 12px; color: #6b7280; }
+.mv-bal { border-top: 1px dashed #d1d5db; margin-top: 10px; padding-top: 10px; font-size: 13px; font-weight: 700; color: #1a2235; }
+
+/* animación */
 .slide-down-enter-active { transition: all .18s ease-out; }
 .slide-down-leave-active { transition: all .14s ease-in; }
 .slide-down-enter-from,
 .slide-down-leave-to { opacity: 0; transform: translateY(-6px); }
+
+@media (max-width: 500px) {
+  .dcc-totals { gap: 22px; }
+  .dcc-total strong { font-size: 18px; }
+}
 </style>
