@@ -1,6 +1,6 @@
 use crate::http::handlers::{
-    budgets, catalog, categories, countries, elements, house_memberships, houses, plan_lines, roles, sessions,
-    transactions, users, loans, loan_payments,
+    budgets, catalog, categories, countries, debt_payments, debts, elements, house_memberships, houses, loan_payments,
+    loans, plan_lines, roles, sessions, transactions, users,
 };
 use laravel::auth::Authenticate;
 use laravel::prelude::*;
@@ -33,6 +33,15 @@ pub fn routes(route: &mut Router) {
         route.put("/api/houses/{house}/loans/{loan}", loans::update);
         route.delete("/api/houses/{house}/loans/{loan}", loans::destroy);
         route.post("/api/houses/{house}/loans/{loan}/payments", loan_payments::store);
+        route.put("/api/houses/{house}/loans/{loan}/payments/{payment}", loan_payments::update);
+        route.delete("/api/houses/{house}/loans/{loan}/payments/{payment}", loan_payments::destroy);
+        route.get("/api/houses/{house}/debts", debts::index);
+        route.post("/api/houses/{house}/debts", debts::store);
+        route.put("/api/houses/{house}/debts/{debt}", debts::update);
+        route.delete("/api/houses/{house}/debts/{debt}", debts::destroy);
+        route.post("/api/houses/{house}/debts/{debt}/payments", debt_payments::store);
+        route.put("/api/houses/{house}/debts/{debt}/payments/{payment}", debt_payments::update);
+        route.delete("/api/houses/{house}/debts/{debt}/payments/{payment}", debt_payments::destroy);
         route.get("/api/houses/{house}/budgets", budgets::index);
         route.post("/api/houses/{house}/budgets", budgets::store);
         route.get("/api/houses/{house}/plan-lines", plan_lines::index);

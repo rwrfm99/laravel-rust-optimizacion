@@ -1,140 +1,189 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { parseCents } from './financialPlan.js'
-import { loanStatus, localDate } from './loans.js'
+import { computed, reactive, ref, watch } from 'vue'
+import { debtPayload, loanStatus, localDate, paymentPayload } from './loans.js'
+import MovementForm from './MovementForm.vue'
 
 const props = defineProps({
   api: { type: Function, required: true },
-  house: { type: Object, required: true }
+  house: { type: Object, required: true },
+  catalog: { type: Array, default: () => [] },
+  budgets: { type: Array, default: () => [] },
+  planLines: { type: Array, default: () => [] },
+  debts: Boolean
 })
-const emit = defineEmits(['payment-saved'])
+const emit = defineEmits(['payment-saved', 'debt-removed', 'loan-removed'])
+const resource = computed(() => props.debts ? 'debts' : 'loans')
+const path = computed(() => `/houses/${props.house.id}/${resource.value}`)
+const noun = computed(() => props.debts ? 'deuda' : 'préstamo')
 const loans = ref([])
 const loading = ref(true), busy = ref(false), error = ref(''), dialogError = ref(''), notice = ref('')
 const dialog = ref(''), selected = ref(null)
-const payment = reactive({ amount: '', paid_on: localDate(), notes: '' })
-const details = reactive({ borrower: '', due_on: '', notes: '' })
+const payment = reactive({ amount: '', paid_on: '', notes: '' })
+const details = reactive({ person: '', amount: '', occurred_on: '', due_on: '', notes: '' })
 let version = 0
-const totalRemaining = computed(() => loans.value.reduce((sum, item) => sum + item.remaining_cents, 0))
+
+const totals = computed(() => {
+  const result = new Map()
+  for (const item of loans.value) {
+    const currency = item.currency || props.house.currency
+    result.set(currency, (result.get(currency) || 0) + item.remaining_cents)
+  }
+  return [...result].map(([currency, amount]) => money(amount, currency))
+})
 const reminders = computed(() => loans.value.filter(loan => ['overdue', 'soon'].includes(loanStatus(loan).tone)).length)
 const sortedLoans = computed(() => [...loans.value].sort((a, b) => {
   const aPaid = a.remaining_cents <= 0, bPaid = b.remaining_cents <= 0
   return Number(aPaid) - Number(bPaid) || (a.due_on || '9999').localeCompare(b.due_on || '9999')
 }))
-const money = amount => `${props.house.currency} ${(amount / 100).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const dialogTitle = computed(() => {
+  if (dialog.value === 'create') return 'Registrar deuda'
+  if (dialog.value === 'create-loan') return 'Registrar préstamo'
+  if (dialog.value === 'payment') return 'Registrar abono'
+  return `${dialog.value === 'delete' ? 'Eliminar' : 'Editar'} ${noun.value}`
+})
+const money = (amount, currency = props.house.currency) => `${currency} ${(amount / 100).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const displayDate = value => value ? new Intl.DateTimeFormat('es-VE', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`)) : 'Sin fecha'
+const person = loan => props.debts ? loan.creditor : loan.borrower
+const recordLabel = loan => props.debts ? `deuda con ${loan.creditor}` : `préstamo de ${loan.borrower}`
 
 async function load() {
-  const request = ++version, id = props.house.id
+  const request = ++version
   loading.value = true
   error.value = ''
   try {
-    const data = await props.api(`/houses/${id}/loans`)
-    if (request === version && props.house.id === id) loans.value = data.loans
+    const data = await props.api(path.value)
+    if (request === version) loans.value = data[resource.value]
   } catch (e) {
-    if (request === version && props.house.id === id) error.value = e.message
+    if (request === version) error.value = e.message
   } finally {
     if (request === version) loading.value = false
   }
 }
-function openPayment(loan) {
+
+function openDialog(mode, loan = null) {
   selected.value = loan
-  Object.assign(payment, { amount: '', paid_on: localDate(), notes: '' })
+  notice.value = ''
   dialogError.value = ''
-  dialog.value = 'payment'
+  if (mode === 'payment') {
+    Object.assign(payment, { amount: '', paid_on: localDate(), notes: '' })
+  } else if (mode === 'create' || mode === 'edit') {
+    Object.assign(details, {
+      person: loan ? person(loan) : '', amount: '', occurred_on: loan?.occurred_on || localDate(),
+      due_on: loan?.due_on || '', notes: loan?.notes || ''
+    })
+  }
+  dialog.value = mode
 }
-function openDetails(loan) {
-  selected.value = loan
-  Object.assign(details, { borrower: loan.borrower, due_on: loan.due_on || '', notes: loan.notes || '' })
+
+async function submit(action) {
+  if (busy.value) return
+  const request = version
+  busy.value = true
   dialogError.value = ''
-  dialog.value = 'edit'
+  try {
+    const message = await action()
+    if (request !== version) return
+    dialog.value = ''
+    notice.value = message
+    await load()
+  } catch (e) {
+    if (request === version) dialogError.value = e.message
+  } finally {
+    busy.value = false
+  }
 }
-function openDelete(loan) {
-  selected.value = loan
-  dialogError.value = ''
-  dialog.value = 'delete'
-}
+
 async function savePayment() {
-  if (busy.value) return
-  busy.value = true
-  dialogError.value = ''
-  try {
-    const cents = parseCents(payment.amount)
-    if (cents <= 0) throw new Error('Introduce un importe mayor que cero.')
-    if (cents > selected.value.remaining_cents) throw new Error('El abono no puede superar el saldo pendiente.')
-    const result = await props.api(`/houses/${props.house.id}/loans/${selected.value.id}/payments`, {
-      method: 'POST',
-      body: JSON.stringify({ amount_cents: cents, paid_on: payment.paid_on, notes: payment.notes.trim() || null })
-    })
-    dialog.value = ''
-    notice.value = 'Abono registrado como ingreso.'
-    if (result.transaction) emit('payment-saved', result.transaction)
-    await load()
-  } catch (e) { dialogError.value = e.message } finally { busy.value = false }
+  const loan = selected.value
+  const { transaction } = await props.api(`${path.value}/${loan.id}/payments`, {
+    method: 'POST', body: JSON.stringify(paymentPayload(payment, loan))
+  })
+  if (transaction && selected.value === loan) emit('payment-saved', transaction)
+  return props.debts ? 'Abono registrado como gasto.' : 'Abono registrado como ingreso.'
 }
+
+async function saveLoan(movement, loan) {
+  if (!loan) { dialogError.value = 'Introduce los datos del préstamo.'; return }
+  await submit(async () => {
+    const { transaction } = await props.api(path.value, {
+      method: 'POST', body: JSON.stringify({ ...movement, ...loan })
+    })
+    if (transaction) emit('payment-saved', transaction)
+    return 'Préstamo y movimiento registrados.'
+  })
+}
+
 async function saveDetails() {
-  if (busy.value) return
-  busy.value = true
-  dialogError.value = ''
-  try {
-    const borrower = details.borrower.trim()
-    if (!borrower) throw new Error('Introduce el nombre de la persona.')
-    await props.api(`/houses/${props.house.id}/loans/${selected.value.id}`, {
-      method: 'PUT',
-      body: JSON.stringify({ borrower, due_on: details.due_on || null, notes: details.notes.trim() || null })
-    })
-    dialog.value = ''
-    notice.value = 'Préstamo actualizado.'
-    await load()
-  } catch (e) { dialogError.value = e.message } finally { busy.value = false }
+  const loan = selected.value
+  if (!props.debts && !details.person.trim()) throw new Error('Introduce el nombre de la persona.')
+  const payload = props.debts ? debtPayload(details, loan) : {
+    borrower: details.person.trim(), due_on: details.due_on || null, notes: details.notes.trim() || null
+  }
+  await props.api(loan ? `${path.value}/${loan.id}` : path.value, {
+    method: loan ? 'PUT' : 'POST', body: JSON.stringify(payload)
+  })
+  if (!loan) return 'Deuda registrada sin generar un ingreso.'
+  return props.debts ? 'Deuda actualizada.' : 'Préstamo actualizado.'
 }
+
 async function deleteLoan() {
-  if (busy.value) return
-  busy.value = true
-  dialogError.value = ''
-  try {
-    await props.api(`/houses/${props.house.id}/loans/${selected.value.id}`, { method: 'DELETE' })
-    dialog.value = ''
-    notice.value = 'Préstamo eliminado.'
-    await load()
-  } catch (e) { dialogError.value = e.message } finally { busy.value = false }
-}watch(() => props.house.id, () => {
+  const loan = selected.value
+  await props.api(`${path.value}/${loan.id}`, { method: 'DELETE' })
+  if (props.debts && selected.value === loan) emit('debt-removed', loan.id)
+  if (!props.debts && selected.value === loan) emit('loan-removed', loan.id)
+  return props.debts ? 'Deuda eliminada. Se conservaron los movimientos.' : 'Préstamo eliminado.'
+}
+
+watch(path, () => {
   loans.value = []
+  selected.value = null
   dialog.value = ''
   notice.value = ''
   void load()
-})
-onMounted(load)
+}, { immediate: true })
 </script>
 
 <template>
-  <section class="loans" aria-label="Préstamos realizados">
+  <section class="loans" :aria-label="debts ? 'Deudas' : 'Préstamos realizados'">
     <q-banner v-if="notice" class="loan-notice" role="status" rounded>{{ notice }}</q-banner>
-    <div v-if="loading" class="loan-empty" role="status">Cargando préstamos…</div>
+    <div v-if="loading" class="loan-empty" role="status">Cargando {{ debts ? 'deudas' : 'préstamos' }}…</div>
     <div v-else-if="error" class="loan-empty" role="alert">
-      <p>No se pudieron cargar los préstamos. {{ error }}</p>
+      <p>No se pudieron cargar {{ debts ? 'las deudas' : 'los préstamos' }}. {{ error }}</p>
       <q-btn flat no-caps color="primary" label="Reintentar" @click="load" />
     </div>
     <template v-else>
       <div class="loan-summary">
-        <article><span>Préstamos registrados</span><strong>{{ loans.length }}</strong></article>
-        <article><span>Saldo pendiente</span><strong>{{ money(totalRemaining) }}</strong></article>
-        <article><span>Vencidos o próximos a vencer</span><strong>{{ reminders }}</strong></article>
+        <article><span>{{ debts ? 'Deudas registradas' : 'Préstamos registrados' }}</span><strong>{{ loans.length }}</strong></article>
+        <article><span>Saldo pendiente</span><strong v-if="!totals.length">{{ money(0) }}</strong><strong v-for="total in totals" :key="total">{{ total }}</strong></article>
+        <article><span>{{ debts ? 'Vencidas o próximas a vencer' : 'Vencidos o próximos a vencer' }}</span><strong>{{ reminders }}</strong></article>
       </div>
-      <p class="reminder-note"><q-icon name="notifications_none" size="18px" /> Los avisos aparecen aquí desde 7 días antes del vencimiento y mientras exista saldo pendiente.</p>
+      <div class="loan-toolbar">
+        <p class="reminder-note"><q-icon name="notifications_none" size="18px" /> Los avisos aparecen desde 7 días antes del vencimiento y mientras exista saldo pendiente.</p>
+        <q-btn no-caps unelevated color="primary" icon="add" :label="debts ? 'Registrar deuda' : 'Registrar préstamo'"
+          :disable="busy" @click="openDialog(debts ? 'create' : 'create-loan')" />
+      </div>
       <div v-if="!loans.length" class="loan-empty">
-        <q-icon name="handshake" size="30px" />
-        <div><strong>Todavía no hay préstamos</strong><p>Registra un préstamo desde un movimiento de gasto.</p></div>
+        <q-icon :name="debts ? 'credit_card' : 'handshake'" size="30px" />
+        <div v-if="debts">
+          <strong>Todavía no hay deudas</strong>
+          <p>Registra aquí un saldo pendiente. Si recibiste dinero prestado, crea un ingreso en Movimientos y marca «Es un préstamo recibido».</p>
+        </div>
+        <div v-else><strong>Todavía no hay préstamos</strong><p>Registra un préstamo aquí o desde un movimiento de gasto.</p></div>
       </div>
       <div v-else class="loan-list">
         <article v-for="loan in sortedLoans" :key="loan.id" class="loan-card">
           <div class="loan-top">
-            <div><h2>{{ loan.borrower }}</h2><p>Entregado el {{ displayDate(loan.occurred_on) }}</p></div>
+            <div>
+              <h2>{{ person(loan) }}</h2>
+              <p v-if="debts">{{ loan.transaction_id ? 'Dinero recibido' : 'Saldo inicial' }} el {{ displayDate(loan.occurred_on) }}</p>
+              <p v-else>Entregado el {{ displayDate(loan.occurred_on) }}</p>
+            </div>
             <span class="loan-status" :class="loanStatus(loan).tone">{{ loanStatus(loan).label }}</span>
           </div>
           <div class="loan-amounts">
-            <div><span>Prestado</span><strong>{{ money(loan.amount_cents) }}</strong></div>
-            <div><span>Abonado</span><strong>{{ money(loan.paid_cents) }}</strong></div>
-            <div><span>Por cobrar</span><strong>{{ money(loan.remaining_cents) }}</strong></div>
+            <div><span>{{ debts ? 'Importe inicial' : 'Prestado' }}</span><strong>{{ money(loan.amount_cents, loan.currency) }}</strong></div>
+            <div><span>Abonado</span><strong>{{ money(loan.paid_cents, loan.currency) }}</strong></div>
+            <div><span>{{ debts ? 'Por pagar' : 'Por cobrar' }}</span><strong>{{ money(loan.remaining_cents, loan.currency) }}</strong></div>
             <div><span>Vencimiento</span><strong>{{ displayDate(loan.due_on) }}</strong></div>
           </div>
           <p v-if="loan.notes" class="loan-notes">{{ loan.notes }}</p>
@@ -142,48 +191,69 @@ onMounted(load)
             <div v-if="loan.payments.length" class="payments">
               <div v-for="item in loan.payments" :key="item.id" class="payment-row">
                 <div><strong>{{ displayDate(item.paid_on) }}</strong><small v-if="item.notes">{{ item.notes }}</small></div>
-                <strong>{{ money(item.amount_cents) }}</strong>
+                <strong>{{ money(item.amount_cents, loan.currency) }}</strong>
               </div>
             </div>
             <p v-else class="payment-empty">Aún no hay abonos registrados.</p>
           </q-expansion-item>
           <div class="loan-actions">
-            <q-btn flat no-caps color="primary" icon="edit" label="Editar datos" :aria-label="`Editar préstamo de ${loan.borrower}`" @click="openDetails(loan)" />
-            <q-btn v-if="loan.remaining_cents > 0" unelevated no-caps color="primary" icon="add" label="Registrar abono" :aria-label="`Registrar abono de ${loan.borrower}`" @click="openPayment(loan)" />
-            <q-btn flat no-caps color="negative" icon="delete_outline" label="Eliminar" :aria-label="`Eliminar préstamo de ${loan.borrower}`" @click="openDelete(loan)" />
+            <q-btn flat no-caps color="primary" icon="edit" label="Editar datos"
+              :aria-label="`Editar ${recordLabel(loan)}`" @click="openDialog('edit', loan)" />
+            <q-btn v-if="loan.remaining_cents > 0" unelevated no-caps color="primary" icon="add" label="Registrar abono"
+              :disable="!!loan.currency && loan.currency !== house.currency"
+              :aria-label="`Registrar abono ${debts ? 'a' : 'de'} ${person(loan)}`" @click="openDialog('payment', loan)" />
+            <q-btn flat no-caps color="negative" icon="delete_outline" label="Eliminar"
+              :aria-label="`Eliminar ${recordLabel(loan)}`" @click="openDialog('delete', loan)" />
           </div>
+          <p v-if="loan.currency && loan.currency !== house.currency && loan.remaining_cents > 0" class="loan-notes">La moneda de este registro difiere de la moneda actual de la casa. No se pueden registrar abonos hasta resolver esa diferencia.</p>
         </article>
       </div>
     </template>
 
-    <q-dialog :model-value="!!dialog" :persistent="busy" @update:model-value="value => { if (!value && !busy) dialog = '' }">
+    <q-dialog aria-labelledby="loan-dialog-title" :model-value="!!dialog" :persistent="busy" @update:model-value="value => { if (!value && !busy) dialog = '' }">
       <q-card class="loan-dialog">
         <q-card-section class="dialog-heading">
-          <div><h2>{{ dialog === 'payment' ? 'Registrar abono' : dialog === 'delete' ? 'Eliminar préstamo' : 'Editar préstamo' }}</h2><p>{{ selected?.borrower }}</p></div>
+          <div>
+            <h2 id="loan-dialog-title">{{ dialogTitle }}</h2>
+            <p>{{ selected ? person(selected) : house.name }}</p>
+          </div>
           <q-btn flat round dense icon="close" aria-label="Cerrar" :disable="busy" @click="dialog = ''" />
         </q-card-section>
         <q-card-section>
           <q-banner v-if="dialogError" class="dialog-error" role="alert" rounded>{{ dialogError }}</q-banner>
-          <q-form v-if="dialog === 'payment'" class="loan-form" @submit="savePayment">
-            <p class="dialog-hint">Saldo pendiente {{ selected ? money(selected.remaining_cents) : '' }}. Se registrará un movimiento de ingreso por el importe abonado.</p>
-            <q-input v-model="payment.amount" outlined inputmode="decimal" :label="`Importe en ${house.currency}`" required :disable="busy" hint="Hasta dos decimales" />
-            <q-input v-model="payment.paid_on" outlined type="date" label="Fecha del abono" stack-label required :disable="busy" />
-            <q-input v-model="payment.notes" outlined type="textarea" label="Notas (opcional)" maxlength="500" :disable="busy" />
+          <MovementForm v-if="dialog === 'create-loan'" :house="house" :catalog="catalog" :budgets="budgets"
+            :plan-lines="planLines" :busy="busy" force-loan @save="saveLoan" />
+          <q-form v-if="dialog === 'payment'" class="loan-form" @submit="submit(savePayment)">
+            <p class="dialog-hint">Saldo pendiente de {{ money(selected.remaining_cents, selected.currency) }}. El abono se registrará como {{ debts ? 'gasto' : 'ingreso' }} en Movimientos.</p>
+            <q-input v-model="payment.amount" outlined inputmode="decimal" :label="`Importe en ${house.currency}`"
+              aria-label="Importe del abono" required :disable="busy" hint="Hasta dos decimales" />
+            <q-input v-model="payment.paid_on" outlined type="date" label="Fecha del abono" aria-label="Fecha del abono"
+              :min="selected.occurred_on" :max="localDate()" stack-label required :disable="busy" />
+            <q-input v-model="payment.notes" outlined autogrow label="Notas (opcional)" aria-label="Notas" maxlength="500" :disable="busy" />
             <q-btn type="submit" unelevated no-caps color="primary" label="Guardar abono" :loading="busy" />
           </q-form>
-          <q-form v-else-if="dialog === 'edit'" class="loan-form" @submit="saveDetails">
-            <q-input v-model="details.borrower" outlined label="Persona que recibió el préstamo" maxlength="150" required :disable="busy" />
-            <q-input v-model="details.due_on" outlined type="date" label="Fecha de vencimiento (opcional)" stack-label :disable="busy" />
-            <q-input v-model="details.notes" outlined type="textarea" label="Notas (opcional)" maxlength="500" :disable="busy" />
-            <q-btn type="submit" unelevated no-caps color="primary" label="Guardar cambios" :loading="busy" />
+          <q-form v-else-if="dialog === 'edit' || dialog === 'create'" class="loan-form" @submit="submit(saveDetails)">
+            <p v-if="dialog === 'create'" class="dialog-hint">Anota el saldo que ya debes. Esto no genera un ingreso. Para registrar también la entrada de dinero, usa Movimientos y marca «Es un préstamo recibido» al crear el ingreso.</p>
+            <q-input v-model="details.person" outlined :label="debts ? 'Acreedor' : 'Persona que recibió el préstamo'"
+              :aria-label="debts ? 'Acreedor' : 'Persona que recibió el préstamo'" maxlength="150" required :disable="busy" />
+            <template v-if="dialog === 'create'">
+              <q-input v-model="details.amount" outlined inputmode="decimal" :label="`Saldo inicial en ${house.currency}`"
+                aria-label="Saldo inicial" required :disable="busy" hint="Hasta dos decimales" />
+              <q-input v-model="details.occurred_on" outlined type="date" label="Fecha de la deuda" aria-label="Fecha de la deuda"
+                stack-label :max="localDate()" required :disable="busy" />
+            </template>
+            <q-input v-model="details.due_on" outlined type="date" label="Fecha de vencimiento (opcional)" aria-label="Fecha de vencimiento"
+              :min="details.occurred_on" stack-label :disable="busy" />
+            <q-input v-model="details.notes" outlined autogrow label="Notas (opcional)" aria-label="Notas" maxlength="500" :disable="busy" />
+            <q-btn type="submit" unelevated no-caps color="primary"
+              :label="dialog === 'create' ? 'Guardar deuda' : 'Guardar cambios'" :loading="busy" />
           </q-form>
           <template v-else-if="dialog === 'delete'">
-            <p><strong>{{ selected?.borrower }}</strong></p>
-            <p class="dialog-hint">Prestado el {{ displayDate(selected?.occurred_on) }} · {{ selected ? money(selected.amount_cents) : '' }}</p>
-            <p>¿Eliminar este préstamo y todos sus abonos? Esta acción no se puede deshacer.</p>
+            <p class="dialog-hint">{{ displayDate(selected.occurred_on) }} · {{ money(selected.amount_cents, selected.currency) }}</p>
+            <p>Se eliminarán {{ debts ? 'esta deuda' : 'este préstamo' }} y su historial de abonos. Se conservarán los movimientos registrados. Esta acción no se puede deshacer.</p>
             <q-card-actions align="right" class="q-mt-sm">
-              <q-btn flat no-caps label="Cancelar" :disable="busy" @click="dialog = ''" />
-              <q-btn unelevated no-caps color="negative" label="Eliminar préstamo" :loading="busy" @click="deleteLoan" />
+              <q-btn flat no-caps label="Cancelar" autofocus :disable="busy" @click="dialog = ''" />
+              <q-btn unelevated no-caps color="negative" :label="`Eliminar ${noun}`" :loading="busy" @click="submit(deleteLoan)" />
             </q-card-actions>
           </template>
         </q-card-section>
@@ -199,7 +269,10 @@ onMounted(load)
 .loan-summary article{display:flex;flex-direction:column;gap:10px}
 .loan-summary span,.loan-amounts span{font-size:12px;color:#66758a}
 .loan-summary strong{font-size:22px;line-height:1.25;overflow-wrap:anywhere}
-.reminder-note{display:flex;align-items:center;gap:8px;margin:17px 0;color:#52637a;font-size:13px;line-height:1.5}
+.loan-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:17px 0}
+.loan-toolbar .q-btn{flex-shrink:0}
+.loan-top>div,.payment-row>div,.dialog-heading>div{min-width:0;overflow-wrap:anywhere}
+.reminder-note{display:flex;align-items:center;gap:8px;margin:0;color:#52637a;font-size:13px;line-height:1.5}
 .loan-list{display:grid;gap:14px}
 .loan-top,.payment-row,.dialog-heading{display:flex;justify-content:space-between;gap:16px}
 .loan-top{align-items:start;flex-wrap:wrap}
@@ -215,5 +288,5 @@ onMounted(load)
 .loan-empty{display:flex;gap:14px;align-items:start}.loan-empty p{margin:7px 0;color:#637188}
 .loan-notice{background:#e8f6ee;color:#216b4d;margin-bottom:15px}
 .loan-dialog{width:460px;max-width:95vw;border-radius:14px;padding:10px}.loan-form{display:grid;gap:16px}.dialog-error{background:#fff0f0;color:#a53535;margin-bottom:16px}.dialog-hint{margin:0}
-@media(max-width:700px){.loan-summary{grid-template-columns:1fr}.loan-amounts{grid-template-columns:repeat(2,minmax(0,1fr))}.loan-card,.loan-summary article,.loan-empty{padding:17px}.loan-actions{justify-content:stretch}.loan-actions .q-btn{flex:1}}
+@media(max-width:700px){.loan-toolbar{flex-direction:column-reverse;align-items:stretch}.loan-summary{grid-template-columns:1fr}.loan-amounts{grid-template-columns:repeat(2,minmax(0,1fr))}.loan-card,.loan-summary article,.loan-empty{padding:17px}.loan-actions{justify-content:stretch}.loan-actions .q-btn{flex:1}}
 </style>

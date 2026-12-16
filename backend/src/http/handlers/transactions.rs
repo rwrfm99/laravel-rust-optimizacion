@@ -1,10 +1,22 @@
-use crate::http::handlers::{catalog, houses};
-use crate::models::{Category, House, Transaction, User};
+use crate::http::handlers::{catalog, debts, houses, loans};
+use crate::models::{Category, Debt, DebtPayment, House, Loan, LoanPayment, Transaction, User};
 use laravel::auth::Authenticated;
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, ValidatesRequest};
 use serde_json::{Value, json};
+use std::collections::HashMap;
+
+#[derive(db::FromRow)]
+struct MovementLink {
+    transaction_id: u64,
+    parent_id: u64,
+    is_loan: bool,
+}
+
+#[derive(db::FromRow)]
+struct LoanLink { transaction_id: u64, loan_id: u64 }
 
 #[laravel::input]
 pub struct TransactionInput {
@@ -37,7 +49,39 @@ pub async fn index(auth: Authenticated<User>, house: House) -> laravel::Result<J
         .order_by(Transaction::id.desc())
         .get()
         .await?;
-    Ok(Json(json!({ "transactions": transactions })))
+    let house_id = house.id;
+    let links = db::query!(
+        "SELECT transaction_id, id AS parent_id, false AS is_loan FROM debts
+         WHERE house_id = {house_id} AND transaction_id IS NOT NULL
+         UNION ALL
+         SELECT p.transaction_id, p.debt_id, false FROM debt_payments p
+         JOIN debts d ON d.id = p.debt_id WHERE d.house_id = {house_id}
+         UNION ALL
+         SELECT p.transaction_id, p.loan_id, true FROM loan_payments p
+         JOIN loans l ON l.id = p.loan_id WHERE l.house_id = {house_id} AND p.transaction_id IS NOT NULL"
+    )
+    .select_as::<MovementLink>()
+    .await?;
+    let links: HashMap<_, _> = links.into_iter().map(|link| (link.transaction_id, link)).collect();
+    let loan_links = db::query!(
+        "SELECT transaction_id, id AS loan_id FROM loans WHERE house_id = {house_id}
+         UNION ALL SELECT p.transaction_id, p.loan_id FROM loan_payments p
+         JOIN loans l ON l.id = p.loan_id WHERE l.house_id = {house_id} AND p.transaction_id IS NOT NULL"
+    ).select_as::<LoanLink>().await?;
+    let loan_ids: HashMap<_, _> = loan_links.into_iter().map(|link| (link.transaction_id, link.loan_id)).collect();
+    let items: Vec<_> = transactions
+        .iter()
+        .map(|transaction| match links.get(&transaction.id) {
+            Some(link) if link.is_loan => {
+                let mut item = json!(transaction);
+                item["loan_id"] = json!(link.parent_id);
+                item
+            }
+            Some(link) => debts::linked_transaction(transaction, link.parent_id),
+            None => match loan_ids.get(&transaction.id) { Some(id) => loans::linked_transaction(transaction, *id), None => json!(transaction) },
+        })
+        .collect();
+    Ok(Json(json!({ "transactions": items })))
 }
 
 pub async fn store(
@@ -89,11 +133,31 @@ async fn authorized_transaction(user: &User, request: &Request) -> laravel::Resu
         .route("transaction")
         .and_then(|id| id.parse().ok())
         .or_abort(404)?;
-    Transaction::query()
+    let transaction = Transaction::query()
         .filter(Transaction::house_id.eq(house.id) & Transaction::id.eq(id))
         .first()
         .await?
-        .or_abort(404)
+        .or_abort(404)?;
+    if Debt::query().filter(Debt::transaction_id.eq(id)).exists().await?
+        || DebtPayment::query()
+            .filter(DebtPayment::transaction_id.eq(id))
+            .exists()
+            .await?
+    {
+        laravel::validation::invalid!(transaction => "Este movimiento está vinculado a una deuda. Gestiona su seguimiento en Deudas.");
+    }
+    if LoanPayment::query()
+        .filter(LoanPayment::transaction_id.eq(id))
+        .exists()
+        .await?
+    {
+        laravel::validation::invalid!(transaction => "Edita o elimina este abono desde el historial de Préstamos realizados.");
+    }
+    if Loan::query().filter(Loan::transaction_id.eq(id)).exists().await?
+        || LoanPayment::query().filter(LoanPayment::transaction_id.eq(id)).exists().await? {
+        laravel::validation::invalid!(transaction => "Este movimiento está vinculado a un préstamo. Gestiona su seguimiento en Préstamos.");
+    }
+    Ok(transaction)
 }
 
 async fn validate(form: &TransactionInput) -> laravel::Result<String> {

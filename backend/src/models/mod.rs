@@ -1,3 +1,4 @@
+mod debt;
 mod finance;
 mod loan;
 mod nomenclator;
@@ -5,6 +6,7 @@ mod plan_line;
 mod role;
 mod user;
 
+pub use debt::{Debt, DebtPayment};
 pub use finance::{Budget, House, HouseMembership, Transaction};
 pub use loan::{Loan, LoanPayment};
 pub use nomenclator::{Category, Country, Element};

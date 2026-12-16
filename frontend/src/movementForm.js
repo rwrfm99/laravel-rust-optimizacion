@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { PLAN_GROUPS, parseCents } from './financialPlan.js'
+import { localDate } from './loans.js'
 
 export const movementTypes = [
   { label: 'Gasto', value: 'expense' },
@@ -17,11 +18,13 @@ function plannedAmount(lines, name) {
 export function useMovementForm(props) {
   const original = props.transaction
   const kind = ref(original?.kind ?? 'expense')
-  const isLoan = ref(false)
+  const isLoan = ref(!!props.forceLoan && !original)
+  const isDebt = ref(false)
   const borrower = ref('')
+  const creditor = ref('')
   const dueDate = ref('')
   const loanNotes = ref('')
-  const date = ref(original?.occurred_on ?? new Date().toLocaleDateString('en-CA'))
+  const date = ref(original?.occurred_on ?? localDate())
   const categories = computed(() => props.catalog.filter(c => c.kind === kind.value))
   const categoryKey = ref(categories.value.find(c => c.name === original?.category)?.key ?? null)
   const elementKey = ref(original?.element_key ?? null)
@@ -31,10 +34,28 @@ export function useMovementForm(props) {
     original.kind === kind.value && original.category === category.value?.name)
 
   function changeKind(value) {
+    if (props.forceLoan) return
     if (value === kind.value) return
     kind.value = value
-    if (value !== 'expense') isLoan.value = false
+    isLoan.value = false
+    isDebt.value = false
+    borrower.value = ''
+    creditor.value = ''
+    dueDate.value = ''
+    loanNotes.value = ''
     changeCategory(null)
+  }
+
+  function changeDebt(enabled) {
+    if (original || kind.value !== 'income') return
+    isDebt.value = enabled
+    if (enabled && !categoryKey.value) {
+      const other = categories.value.find(c => c.key === 'other_income')
+      if (other?.elements.some(e => e.key === 'loan_received')) {
+        changeCategory(other.key)
+        elementKey.value = 'loan_received'
+      }
+    }
   }
 
   function changeCategory(value) {
@@ -87,9 +108,11 @@ export function useMovementForm(props) {
   }
 
   function loanPayload() {
-    if (original || kind.value !== 'expense' || !isLoan.value) return null
+    if (original) return null
+    const received = kind.value === 'income'
+    if (!(received ? isDebt.value : isLoan.value)) return null
     return {
-      borrower: borrower.value.trim(),
+      ...(received ? { creditor: creditor.value.trim() } : { borrower: borrower.value.trim() }),
       due_on: dueDate.value || null,
       notes: loanNotes.value.trim() || null
     }
@@ -98,6 +121,6 @@ export function useMovementForm(props) {
   return {
     kind, date, categories, categoryKey, elementKey, category, element, legacyCategory,
     changeKind, changeCategory, description, customDescription, amount, amountCents,
-    suggestion, customAmount, payload, isLoan, borrower, dueDate, loanNotes, loanPayload
+    suggestion, customAmount, payload, isLoan, borrower, isDebt, changeDebt, creditor, dueDate, loanNotes, loanPayload
   }
 }

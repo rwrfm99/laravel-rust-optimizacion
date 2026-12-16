@@ -1,6 +1,7 @@
 use crate::http::handlers::{catalog, houses};
 use crate::models::{Category, House, Loan, LoanPayment, Transaction, User};
 use laravel::auth::Authenticated;
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, ValidatesRequest};
@@ -22,12 +23,12 @@ pub struct LoanStoreInput {
     #[validate(max_length(80))]
     element_key: Option<String>,
     amount_cents: i64,
-    #[validate(required, min_length(10), max_length(10))]
+    #[validate(required, date, today_or_before)]
     occurred_on: String,
     // loan fields
     #[validate(required, max_length(150))]
     borrower: String,
-    #[validate(max_length(10))]
+    #[validate(date)]
     due_on: Option<String>,
     #[validate(max_length(500))]
     notes: Option<String>,
@@ -45,7 +46,7 @@ impl ValidatesRequest for LoanStoreInput {
 pub struct LoanUpdateInput {
     #[validate(required, max_length(150))]
     borrower: String,
-    #[validate(max_length(10))]
+    #[validate(date)]
     due_on: Option<String>,
     #[validate(max_length(500))]
     notes: Option<String>,
@@ -100,7 +101,7 @@ pub async fn store(
 ) -> laravel::Result<Json<Value>> {
     houses::authorize(&auth, &house).await?;
     validate_transaction(&form).await?;
-    validate_dates(form.due_on.as_deref())?;
+    validate_dates(&form.occurred_on, form.due_on.as_deref())?;
 
     let borrower = form.borrower.trim();
     if borrower.is_empty() {
@@ -108,6 +109,7 @@ pub async fn store(
     }
 
     let category = resolve_category(&form).await?;
+    db::transaction(async |_| {
     let transaction = create!(Transaction {
         house_id: house.id,
         user_id: auth.id,
@@ -132,12 +134,14 @@ pub async fn store(
     })
     .await?;
 
-    Ok(Json(json!({ "transaction": transaction, "loan": loan })))
+    Ok(Json(json!({ "transaction": linked_transaction(&transaction, loan.id), "loan": loan })))
+    }).await
 }
 
 pub async fn update(auth: Authenticated<User>, form: ValidRequest<LoanUpdateInput>) -> laravel::Result<Json<Value>> {
-    let (mut loan, _house) = authorized_loan(&auth, form.request()).await?;
-    validate_dates(form.due_on.as_deref())?;
+    db::transaction(async |_| {
+    let (mut loan, _) = lock_loan(&auth, form.request()).await?;
+    validate_dates(&loan.occurred_on, form.due_on.as_deref())?;
     let borrower = form.borrower.trim();
     if borrower.is_empty() {
         laravel::validation::invalid!(borrower => "Introduce el nombre de la persona.");
@@ -149,47 +153,34 @@ pub async fn update(auth: Authenticated<User>, form: ValidRequest<LoanUpdateInpu
     })
     .await?;
     Ok(Json(json!({ "loan": loan })))
+    }).await
 }
 
 pub async fn destroy(auth: Authenticated<User>, request: Request) -> laravel::Result<Json<Value>> {
-    let (loan, _house) = authorized_loan(&auth, &request).await?;
-    // loan_payments uses restrict_on_delete; delete payments before the loan
-    LoanPayment::query()
-        .filter(LoanPayment::loan_id.eq(loan.id))
-        .delete()
-        .await?;
-    loan.delete().await?;
-    Ok(Json(json!({ "deleted": true })))
+    db::transaction(async |_| {
+        let loan = lock_loan(&auth, &request).await?;
+        LoanPayment::query().filter(LoanPayment::loan_id.eq(loan.id)).delete().await?;
+        loan.delete().await?;
+        Ok(Json(json!({ "deleted": true })))
+    }).await
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-pub async fn authorized_loan(user: &User, request: &Request) -> laravel::Result<(Loan, House)> {
-    let house: House = request.model("house").await?;
-    houses::authorize(user, &house).await?;
-    let id: u64 = request
-        .route("loan")
-        .and_then(|id| id.parse().ok())
-        .or_abort(404)?;
-    let loan = Loan::query()
-        .filter(Loan::house_id.eq(house.id) & Loan::id.eq(id))
-        .first()
-        .await?
-        .or_abort(404)?;
-    Ok((loan, house))
-}
-
-fn validate_dates(due_on: Option<&str>) -> laravel::Result<()> {
-    let Some(date) = due_on else { return Ok(()) };
-    let d = date.as_bytes();
-    if d.len() != 10
-        || d[4] != b'-'
-        || d[7] != b'-'
-        || !d.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
-    {
-        laravel::validation::invalid!(due_on => "Usa el formato AAAA-MM-DD para la fecha de vencimiento.");
+fn validate_dates(occurred_on: &str, due_on: Option<&str>) -> laravel::Result<()> {
+    if occurred_on.starts_with("0000") {
+        laravel::validation::invalid!(occurred_on => "Introduce una fecha válida.");
+    }
+    if due_on.is_some_and(|date| date < occurred_on) {
+        laravel::validation::invalid!(due_on => "El vencimiento no puede ser anterior al préstamo.");
     }
     Ok(())
+}
+
+pub fn linked_transaction(transaction: &Transaction, loan_id: u64) -> Value {
+    let mut value = json!(transaction);
+    value["loan_id"] = json!(loan_id);
+    value
 }
 
 async fn validate_transaction(form: &LoanStoreInput) -> laravel::Result<()> {

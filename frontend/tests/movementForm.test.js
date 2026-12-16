@@ -143,3 +143,52 @@ test('only attaches a loan to a new expense when explicitly selected', () => {
   edited.isLoan.value = true
   assert.equal(edited.loanPayload(), null)
 })
+
+test('direct loan creation fixes the movement type and includes loan details', () => {
+  const form = useMovementForm({ ...props, forceLoan: true })
+  form.borrower.value = ' Ana '
+  form.changeKind('income')
+  assert.equal(form.kind.value, 'expense')
+  assert.equal(form.isLoan.value, true)
+  assert.deepEqual(form.loanPayload(), { borrower: 'Ana', due_on: null, notes: null })
+})
+
+test('only links an explicitly selected new income to a debt and clears it on type change', () => {
+  const other = { kind: 'income', key: 'other_income', name: 'Otros ingresos', elements: [
+    { key: 'loan_received', name: 'Préstamo recibido' }
+  ] }
+  const form = useMovementForm({ ...props, catalog: [...props.catalog, other] })
+  form.changeKind('income')
+  assert.equal(form.loanPayload(), null)
+  form.changeDebt(true)
+  form.creditor.value = '  Banco  '
+  form.loanNotes.value = '  Cuota  '
+  form.dueDate.value = '2027-01-19'
+  form.amount.value = '82,25'
+  assert.equal(form.description.value, 'Ingreso · Otros ingresos · Préstamo recibido')
+  assert.equal(form.payload().amount_cents, 8225)
+  assert.deepEqual(form.loanPayload(), { creditor: 'Banco', due_on: '2027-01-19', notes: 'Cuota' })
+  form.changeDebt(false)
+  assert.equal(form.loanPayload(), null)
+  form.changeDebt(true)
+  form.changeKind('expense')
+  assert.equal(form.isDebt.value, false)
+  assert.equal(form.loanPayload(), null)
+  form.isLoan.value = true
+  form.borrower.value = 'Ana'
+  assert.deepEqual(form.loanPayload(), { borrower: 'Ana', due_on: null, notes: null })
+})
+
+test('keeps the selected income category and prevents attaching debt while editing', () => {
+  const form = useMovementForm(props)
+  form.changeKind('income')
+  form.changeCategory('job')
+  form.elementKey.value = 'pay'
+  form.changeDebt(true)
+  form.creditor.value = 'Empresa'
+  assert.equal(form.payload().element_key, 'pay')
+  assert.deepEqual(form.loanPayload(), { creditor: 'Empresa', due_on: null, notes: null })
+  const edit = useMovementForm({ ...props, transaction: { ...form.payload(), amount_cents: 500, category: 'Trabajo' } })
+  edit.changeDebt(true)
+  assert.equal(edit.loanPayload(), null)
+})

@@ -6,8 +6,19 @@ import FinancialPlan from './FinancialPlan.vue'
 import BudgetCategories from './BudgetCategories.vue'
 import MovementForm from './MovementForm.vue'
 import Loans from './Loans.vue'
+import LoanReminders from './LoanReminders.vue'
 
 const props = defineProps({ api: { type: Function, required: true }, isAdmin: Boolean, section: { type: String, default: 'inicio' } })
+const emit = defineEmits(['show-debts', 'show-loans'])
+const sections = {
+  inicio: ['Tu dinero, más claro', 'Organiza los ingresos y gastos de cada casa en un solo lugar.'],
+  movimientos: ['Movimientos', 'Consulta y registra ingresos y gastos.'],
+  presupuestos: ['Presupuestos', 'Planifica tus gastos por categoría y mes.'],
+  prestamos: ['Préstamos realizados', 'Controla los importes prestados, abonos y vencimientos.'],
+  deudas: ['Deudas', 'Consulta a quién debes, cuánto te queda por pagar y cuándo vence cada deuda.'],
+  casas: ['Casas', 'Gestiona los datos y accesos de cada casa.']
+}
+const heading = computed(() => sections[props.section] ?? sections.inicio)
 const houses = ref([]), selected = ref(null), transactions = ref([]), budgets = ref([])
 const catalog = ref([])
 const countries = ref([])
@@ -78,18 +89,19 @@ async function createHouse() { await run(async () => {
   const data = await props.api('/houses', { method: 'POST', body: JSON.stringify(houseForm) })
   await loadHouses(); selected.value = data.house.id; houseForm.name = ''; dialog.value = ''; message.value = 'Casa creada.'
 }) }
-async function saveMovement(payload, loan = null) {
+async function saveMovement(payload, tracking = null) {
   if (busy.value) return
   await run(async () => {
     const id = selectedMovement.value?.id
-    const path = loan ? `/houses/${selected.value}/loans` : `/houses/${selected.value}/transactions${id ? `/${id}` : ''}`
-    const { transaction } = await props.api(path, {
-      method: id ? 'PUT' : 'POST', body: JSON.stringify(loan ? { ...payload, ...loan } : payload)
+    const resource = tracking ? (payload.kind === 'income' ? 'debts' : 'loans') : 'transactions'
+    const { transaction } = await props.api(`/houses/${selected.value}/${resource}${id ? `/${id}` : ''}`, {
+      method: id ? 'PUT' : 'POST', body: JSON.stringify({ ...payload, ...tracking })
     })
-    transactions.value = [transaction, ...transactions.value.filter(t => t.id !== transaction.id)]
-      .sort((a, b) => b.occurred_on.localeCompare(a.occurred_on) || b.id - a.id)
+    updateTransaction(transaction)
     dialog.value = ''
-    message.value = id ? 'Movimiento actualizado.' : loan ? 'Préstamo y movimiento registrados.' : 'Movimiento registrado.'
+    if (resource === 'debts') message.value = 'Ingreso y deuda registrados.'
+    else if (resource === 'loans') message.value = 'Préstamo y movimiento registrados.'
+    else message.value = id ? 'Movimiento actualizado.' : 'Movimiento registrado.'
   })
 }
 async function deleteMovement() {
@@ -107,23 +119,43 @@ function updateBudget(budget) {
   budgets.value = [budget, ...budgets.value.filter(existing => existing.id !== budget.id)]
 }
 function movementElement(t) { return catalog.value.find(c => c.kind === t.kind && c.name === t.category)?.elements.find(e => e.key === t.element_key) }
-watch(selected, () => { void loadHouse() }, { flush: 'sync' })
+watch(selected, () => { message.value = ''; void loadHouse() }, { flush: 'sync' })
 watch(() => props.section, async section => {
-  if (!housesLoaded.value || !['inicio', 'movimientos', 'presupuestos', 'prestamos', 'casas'].includes(section)) return
+  message.value = ''
+  if (!housesLoaded.value || !sections[section]) return
   try { const [catalogData, countryData] = await Promise.all([props.api('/catalog'), props.api('/countries')]); catalog.value = catalogData.categories; countries.value = countryData.countries }
   catch (e) { error.value = `No se pudieron actualizar los nomencladores. ${e.message}` }
 })
 function updateHouse(house) { houses.value = houses.value.map(current => current.id === house.id ? house : current); message.value = 'Datos de la casa actualizados.' }
-function onLoanPayment(transaction) {
+function updateTransaction(transaction) {
+  if (transaction.house_id !== selected.value) return
   transactions.value = [transaction, ...transactions.value.filter(t => t.id !== transaction.id)]
     .sort((a, b) => b.occurred_on.localeCompare(a.occurred_on) || b.id - a.id)
+}
+function unlinkDebt(id) {
+  for (const transaction of transactions.value) {
+    if (transaction.debt_id === id) transaction.debt_id = null
+  }
+}
+function unlinkLoan(id) {
+  for (const transaction of transactions.value) {
+    if (transaction.loan_id === id) transaction.loan_id = null
+  }
 }
 onMounted(loadInitial)
 </script>
 
 <template>
   <div class="finance">
-    <div class="finance-top"><div><div class="eyebrow"><span></span> TU ESPACIO FINANCIERO</div><h1>{{ section === 'movimientos' ? 'Movimientos' : section === 'presupuestos' ? 'Presupuestos' : section === 'prestamos' ? 'Préstamos realizados' : section === 'casas' ? 'Casas' : 'Tu dinero, más claro' }}<span class="accent">.</span></h1><p class="lead">{{ section === 'movimientos' ? 'Consulta y registra ingresos y gastos.' : section === 'presupuestos' ? 'Planifica tus gastos por categoría y mes.' : section === 'prestamos' ? 'Controla los importes prestados, abonos y vencimientos.' : section === 'casas' ? 'Gestiona los datos y accesos de cada casa.' : 'Organiza los ingresos y gastos de cada casa en un solo lugar.' }}</p></div><q-btn v-if="isAdmin && section === 'casas'" outline no-caps class="secondary-button" icon="add_home" label="Nueva casa" :disable="loadingHouses || !housesLoaded || busy" @click="openDialog('house')" /></div>
+    <div class="finance-top">
+      <div>
+        <div class="eyebrow"><span></span> TU ESPACIO FINANCIERO</div>
+        <h1>{{ heading[0] }}<span class="accent">.</span></h1>
+        <p class="lead">{{ heading[1] }}</p>
+      </div>
+      <q-btn v-if="isAdmin && section === 'casas'" outline no-caps class="secondary-button" icon="add_home"
+        label="Nueva casa" :disable="loadingHouses || !housesLoaded || busy" @click="openDialog('house')" />
+    </div>
     <q-banner v-if="error && !dialog" class="message error-message" role="alert" rounded>{{ error }}</q-banner><q-banner v-if="message" class="message success-message" role="status" rounded>{{ message }}</q-banner>
     <div v-if="loadingHouses" class="finance-empty" role="status">Cargando casas...</div>
     <div v-else-if="!housesLoaded" class="finance-empty"><p>No se pudo obtener la lista de casas.</p><q-btn flat no-caps color="primary" label="Reintentar" @click="loadInitial" /></div>
@@ -132,6 +164,7 @@ onMounted(loadInitial)
     <div v-if="activeHouse && loadingHouse" class="finance-empty" role="status">Cargando los datos de {{ activeHouse.name }}...</div>
     <div v-else-if="activeHouse && houseError" class="finance-empty"><p role="alert">{{ houseError }}</p><q-btn flat no-caps color="primary" label="Reintentar" @click="loadHouse" /></div>
     <template v-if="activeHouse && houseReady">
+      <LoanReminders v-if="section === 'inicio'" :api="api" :house="activeHouse" @open="emit('show-loans')" />
       <FinancialPlan v-show="['inicio', 'presupuestos'].includes(section)" v-model:month="planMonth" v-model:lines="planLines"
         :api="api" :house="activeHouse" :catalog="catalog" :transactions="transactions" :section="section">
         <template #default="{ lines }">
@@ -140,7 +173,9 @@ onMounted(loadInitial)
             @saved="updateBudget" />
         </template>
       </FinancialPlan>
-      <Loans v-if="section === 'prestamos'" :api="api" :house="activeHouse" :transactions="transactions" @payment-saved="onLoanPayment" />
+      <Loans v-if="section === 'prestamos' || section === 'deudas'" :key="section" :debts="section === 'deudas'"
+        :api="api" :house="activeHouse" :catalog="catalog" :budgets="budgets" :plan-lines="planLines"
+        @payment-saved="updateTransaction" @debt-removed="unlinkDebt" @loan-removed="unlinkLoan" />
       <HouseProfile v-show="section === 'casas'" :house="activeHouse" :countries="countries" :api="api" :is-admin="isAdmin" @updated="updateHouse" />
       <ElectricityEstimate v-show="section === 'casas'" :house="activeHouse" />
       <div v-show="section === 'movimientos'" class="table-card">
@@ -160,7 +195,17 @@ onMounted(loadInitial)
                 </td>
                 <td>{{ t.occurred_on }}</td>
                 <td :class="t.kind === 'income' ? 'income' : 'expense'">{{ t.kind === 'income' ? '+' : '−' }} {{ currency(t.amount_cents) }}</td>
-                <td class="movement-actions">
+                <td v-if="t.debt_id" class="movement-actions">
+                  <q-btn flat no-caps color="primary" icon="link" label="Deudas" @click="emit('show-debts')">
+                    <q-tooltip>Movimiento vinculado a una deuda. Gestiona el seguimiento en Deudas.</q-tooltip>
+                  </q-btn>
+                </td>
+                <td v-else-if="t.loan_id" class="movement-actions">
+                  <q-btn flat no-caps color="primary" icon="link" label="Préstamos" @click="emit('show-loans')">
+                    <q-tooltip>Movimiento vinculado a un préstamo. Gestiona el seguimiento en Préstamos.</q-tooltip>
+                  </q-btn>
+                </td>
+                <td v-else class="movement-actions">
                   <q-btn flat round icon="edit" color="primary" :aria-label="`Editar ${t.description}`"
                     :disable="busy" @click="openDialog('movement', t)"><q-tooltip>Editar</q-tooltip></q-btn>
                   <q-btn flat round icon="delete_outline" color="negative" :aria-label="`Eliminar ${t.description}`"
