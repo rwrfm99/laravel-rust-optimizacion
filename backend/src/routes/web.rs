@@ -58,6 +58,7 @@ pub fn routes(route: &mut Router) {
         route.post("/api/houses/{house}/budgets", budgets::store);
         route.get("/api/houses/{house}/plan-lines", plan_lines::index);
         route.post("/api/houses/{house}/plan-lines", plan_lines::store);
+        route.post("/api/houses/{house}/plan-lines/copy", plan_lines::copy);
         route.put("/api/houses/{house}/plan-lines/{plan_line}", plan_lines::update);
         route.delete("/api/houses/{house}/plan-lines/{plan_line}", plan_lines::destroy);
         route.get("/api/users", users::index);

@@ -150,26 +150,27 @@ onMounted(loadInitial)
 
 <template>
   <div class="finance">
-    <div class="finance-top">
+    <div v-if="!['inicio', 'presupuestos'].includes(section)" class="finance-top">
       <div>
-        <div class="eyebrow"><span></span> TU ESPACIO FINANCIERO</div>
-        <h1>{{ heading[0] }}<span class="accent">.</span></h1>
-        <p class="lead">{{ heading[1] }}</p>
+        <h1>{{ heading[0] }}</h1>
       </div>
+      <q-btn v-if="section === 'movimientos'" unelevated no-caps class="primary-button" icon="add" label="Registrar movimiento" :disable="!houseReady || busy" @click="openDialog('movement')" />
       <q-btn v-if="isAdmin && section === 'casas'" outline no-caps class="secondary-button" icon="add_home"
         label="Nueva casa" :disable="loadingHouses || !housesLoaded || busy" @click="openDialog('house')" />
     </div>
     <q-banner v-if="error && !dialog" class="message error-message" role="alert" rounded>{{ error }}</q-banner><q-banner v-if="message" class="message success-message" role="status" rounded>{{ message }}</q-banner>
     <div v-if="loadingHouses" class="finance-empty" role="status">Cargando casas...</div>
     <div v-else-if="!housesLoaded" class="finance-empty"><p>No se pudo obtener la lista de casas.</p><q-btn flat no-caps color="primary" label="Reintentar" @click="loadInitial" /></div>
-    <div v-else-if="houses.length" class="house-bar"><div><span class="small-label">CASA SELECCIONADA</span><q-select v-model="selected" :options="houses.map(h => ({ label: h.name, value: h.id }))" emit-value map-options borderless dense class="house-select" aria-label="Casa seleccionada" :disable="busy || !!dialog" /></div><q-btn v-if="section === 'movimientos'" unelevated no-caps class="primary-button" icon="add" label="Registrar movimiento" :disable="!houseReady || busy" @click="openDialog('movement')" /></div>
+    <div v-else-if="houses.length" class="house-actions"><teleport to="#house-selector-target"><q-select v-model="selected" :options="houses.map(h => ({ label: h.name, value: h.id }))" emit-value map-options outlined dense class="toolbar-house-select" aria-label="Casa seleccionada" :disable="busy || !!dialog"><template #prepend><q-icon name="home_work" /></template></q-select></teleport></div>
     <div v-else class="finance-empty"><q-icon name="home_work" size="32px" /><h2>Aún no tienes casas disponibles</h2><p>{{ isAdmin ? 'Crea una casa para empezar a registrar sus movimientos.' : 'Un administrador debe asignarte una casa para comenzar.' }}</p></div>
     <div v-if="activeHouse && loadingHouse" class="finance-empty" role="status">Cargando los datos de {{ activeHouse.name }}...</div>
     <div v-else-if="activeHouse && houseError" class="finance-empty"><p role="alert">{{ houseError }}</p><q-btn flat no-caps color="primary" label="Reintentar" @click="loadHouse" /></div>
     <template v-if="activeHouse && houseReady">
-      <LoanReminders v-if="section === 'inicio'" :api="api" :house="activeHouse" @open="emit('show-loans')" />
       <FinancialPlan v-show="['inicio', 'presupuestos'].includes(section)" v-model:month="planMonth" v-model:lines="planLines"
         :api="api" :house="activeHouse" :catalog="catalog" :transactions="transactions" :section="section">
+        <template #after-panorama>
+          <LoanReminders v-if="section === 'inicio'" :api="api" :house="activeHouse" @open="emit('show-loans')" />
+        </template>
         <template #default="{ lines }">
           <BudgetCategories :api="api" :house="activeHouse" :month="planMonth" :catalog="catalog"
             :transactions="transactions" :budgets="budgets" :lines="lines" :compact="section === 'inicio'"
@@ -259,6 +260,12 @@ onMounted(loadInitial)
 </template>
 
 <style scoped>
+.finance-top { align-items: center; }
+.finance-top h1 { margin: 0; font-size: 23px; line-height: 1.3; letter-spacing: 0; color: #24354a; }
+@media(max-width:650px) { .finance-top { flex-direction: row; align-items: center; flex-wrap: wrap; } }
+.toolbar-house-select { min-width: 150px; max-width: min(220px, 38vw); color: #24354a; background: white; border-radius: 8px; }
+.house-actions { display: flex; justify-content: flex-end; }
+.house-actions:empty { display: none; }
 .movement-actions, .movements td:nth-child(3), .movements td:nth-child(4) { white-space: nowrap }
 .movements td:first-child, .delete-description { overflow-wrap: anywhere; white-space: normal }
 @media (max-width: 750px) {

@@ -1,12 +1,91 @@
 use crate::http::handlers::houses;
 use crate::models::{Category, House, PlanLine, User};
 use laravel::auth::Authenticated;
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::{Sometimes, ValidRequest, ValidatesRequest};
 use serde_json::{Value, json};
 
 const MONTHLY_LINE_LIMIT: u64 = 1_000;
+
+#[laravel::input]
+pub struct CopyInput {
+    #[validate(required, min_length(7), max_length(7))]
+    month: String,
+}
+
+impl ValidatesRequest for CopyInput {
+    async fn authorize(request: &Request) -> laravel::Result<bool> {
+        houses::authorize_request(request).await
+    }
+}
+
+pub async fn copy(
+    auth: Authenticated<User>,
+    house: House,
+    Valid(form): Valid<CopyInput>,
+) -> laravel::Result<Json<Value>> {
+    houses::authorize(&auth, &house).await?;
+    let bytes = form.month.as_bytes();
+    if bytes.len() != 7 || bytes[4] != b'-' || !bytes.iter().enumerate().all(|(i, b)| i == 4 || b.is_ascii_digit()) {
+        laravel::validation::invalid!(month => "Introduce un mes válido.");
+    }
+    let year: u32 = form.month[..4].parse().unwrap_or(0);
+    let month: u32 = form.month[5..].parse().unwrap_or(0);
+    if year == 0 || !(1..=12).contains(&month) || (year == 1 && month == 1) {
+        laravel::validation::invalid!(month => "Introduce un mes válido.");
+    }
+    let previous = if month == 1 {
+        format!("{:04}-12", year - 1)
+    } else {
+        format!("{year:04}-{:02}", month - 1)
+    };
+    let house_id = house.id;
+    let target = &form.month;
+    db::transaction(async |_| {
+        db::query!("SELECT id FROM houses WHERE id = {house_id} FOR UPDATE")
+            .scalar::<i64>()
+            .await?;
+        let initialized =
+            db::query!("SELECT COUNT(*) FROM plan_months WHERE house_id = {house_id} AND month = {target}")
+                .scalar::<i64>()
+                .await?
+                .unwrap_or(0)
+                > 0;
+        if initialized {
+            return Ok(Json(json!({"copied": 0})));
+        }
+        let exists = PlanLine::query()
+            .filter(PlanLine::house_id.eq(house_id) & PlanLine::month.eq(target))
+            .exists()
+            .await?;
+        let mut copied = 0;
+        if !exists {
+            let source = PlanLine::query()
+                .filter(PlanLine::house_id.eq(house_id) & PlanLine::month.eq(&previous))
+                .get()
+                .await?;
+            for line in source {
+                create!(PlanLine {
+                    house_id,
+                    month: target,
+                    group: &line.group,
+                    category_key: line.category_key.as_deref(),
+                    name: &line.name,
+                    amount_cents: line.amount_cents
+                })
+                .await?;
+                copied += 1;
+            }
+        }
+        db::query!("INSERT INTO plan_months (house_id, month) VALUES ({house_id}, {target})")
+            .statement()
+            .await?;
+        Ok(Json(json!({"copied": copied})))
+    })
+    .await
+}
 
 #[laravel::input]
 pub struct PlanLineInput {
@@ -45,41 +124,73 @@ pub async fn store(
 ) -> laravel::Result<Json<Value>> {
     houses::authorize(&auth, &house).await?;
     validate(&form)?;
-    let category_key = resolve_category(&form, None).await?;
-    ensure_room(house.id, &form.month).await?;
-    let line = create!(PlanLine {
-        house_id: house.id,
-        month: &form.month,
-        group: &form.group,
-        category_key,
-        name: form.name.trim(),
-        amount_cents: form.amount_cents
+    db::transaction(async |_| {
+        let house_id = house.id;
+        db::query!("SELECT id FROM houses WHERE id = {house_id} FOR UPDATE")
+            .scalar::<i64>()
+            .await?;
+        let category_key = resolve_category(&form, None).await?;
+        ensure_room(house.id, &form.month).await?;
+        let line = create!(PlanLine {
+            house_id: house.id,
+            month: &form.month,
+            group: &form.group,
+            category_key,
+            name: form.name.trim(),
+            amount_cents: form.amount_cents
+        })
+        .await?;
+        let month = &form.month;
+        db::query!("INSERT INTO plan_months (house_id, month) VALUES ({house_id}, {month}) ON CONFLICT DO NOTHING")
+            .statement()
+            .await?;
+        Ok(Json(json!({ "plan_line": line })))
     })
-    .await?;
-    Ok(Json(json!({ "plan_line": line })))
+    .await
 }
 
 pub async fn update(auth: Authenticated<User>, form: ValidRequest<PlanLineInput>) -> laravel::Result<Json<Value>> {
     let house: House = form.request().model("house").await?;
     houses::authorize(&auth, &house).await?;
-    let mut line: PlanLine = form.request().model("plan_line").await?;
-    if line.house_id != house.id {
-        return Err(laravel::abort(404));
-    }
-    validate(&form)?;
-    let category_key = resolve_category(&form, Some(&line)).await?;
-    if line.month != form.month {
-        ensure_room(house.id, &form.month).await?;
-    }
-    update!(line {
-        month: &form.month,
-        group: &form.group,
-        category_key,
-        name: form.name.trim(),
-        amount_cents: form.amount_cents
+    let initial: PlanLine = form.request().model("plan_line").await?;
+    let house_id = house.id;
+    let line_id = initial.id;
+    db::transaction(async |_| {
+        db::query!("SELECT id FROM houses WHERE id = {house_id} FOR UPDATE")
+            .scalar::<i64>()
+            .await?;
+        let mut line = PlanLine::query()
+            .filter(PlanLine::id.eq(line_id))
+            .first()
+            .await?
+            .or_abort(404)?;
+        if line.house_id != house.id {
+            return Err(laravel::abort(404));
+        }
+        validate(&form)?;
+        let old_month = &line.month;
+        db::query!("INSERT INTO plan_months (house_id, month) VALUES ({house_id}, {old_month}) ON CONFLICT DO NOTHING")
+            .statement()
+            .await?;
+        let new_month = &form.month;
+        db::query!("INSERT INTO plan_months (house_id, month) VALUES ({house_id}, {new_month}) ON CONFLICT DO NOTHING")
+            .statement()
+            .await?;
+        let category_key = resolve_category(&form, Some(&line)).await?;
+        if line.month != form.month {
+            ensure_room(house.id, &form.month).await?;
+        }
+        update!(line {
+            month: &form.month,
+            group: &form.group,
+            category_key,
+            name: form.name.trim(),
+            amount_cents: form.amount_cents
+        })
+        .await?;
+        Ok(Json(json!({ "plan_line": line })))
     })
-    .await?;
-    Ok(Json(json!({ "plan_line": line })))
+    .await
 }
 
 pub async fn destroy(auth: Authenticated<User>, house: House, plan_line: PlanLine) -> laravel::Result<Json<Value>> {
@@ -87,8 +198,25 @@ pub async fn destroy(auth: Authenticated<User>, house: House, plan_line: PlanLin
     if plan_line.house_id != house.id {
         return Err(laravel::abort(404));
     }
-    plan_line.delete().await?;
-    Ok(Json(json!({ "deleted": true })))
+    let house_id = house.id;
+    let line_id = plan_line.id;
+    db::transaction(async |_| {
+        db::query!("SELECT id FROM houses WHERE id = {house_id} FOR UPDATE")
+            .scalar::<i64>()
+            .await?;
+        let plan_line = PlanLine::query()
+            .filter(PlanLine::id.eq(line_id) & PlanLine::house_id.eq(house_id))
+            .first()
+            .await?
+            .or_abort(404)?;
+        let month = &plan_line.month;
+        db::query!("INSERT INTO plan_months (house_id, month) VALUES ({house_id}, {month}) ON CONFLICT DO NOTHING")
+            .statement()
+            .await?;
+        plan_line.delete().await?;
+        Ok(Json(json!({ "deleted": true })))
+    })
+    .await
 }
 
 fn validate(form: &PlanLineInput) -> laravel::Result<()> {

@@ -30,7 +30,7 @@ onMounted(async () => { await run(load); loading.value = false })
 
 <template>
   <section class="nomenclators">
-    <div class="heading"><div><h1>Nomencladores</h1><p>Organiza las categorías, elementos y países disponibles en el sistema.</p></div><q-btn v-if="tab !== 'countries'" unelevated no-caps color="primary" icon="add" label="Nueva categoría" @click="createCategory" /></div>
+    <div class="heading"><h1>Nomencladores</h1><q-btn v-if="tab !== 'countries'" unelevated no-caps color="primary" icon="add" label="Nueva categoría" @click="createCategory" /></div>
     <q-banner v-if="error && !dialog" class="alert" role="alert" rounded>{{ error }} <q-btn flat no-caps label="Reintentar" @click="run(load)" /></q-banner><q-banner v-if="notice" class="success" role="status" rounded>{{ notice }}</q-banner>
     <q-tabs v-model="tab" align="left" no-caps active-color="primary" indicator-color="primary" class="tabs"><q-tab name="expense" label="Gastos" /><q-tab name="income" label="Ingresos" /><q-tab name="countries" label="Países" /></q-tabs>
     <div v-if="loading" class="empty" role="status">Cargando nomencladores…</div>
@@ -41,5 +41,6 @@ onMounted(async () => { await run(load); loading.value = false })
 </template>
 
 <style scoped>
+.heading h1 { font-size: 23px; line-height: 1.3; letter-spacing: 0; color: #24354a; }
 .heading{display:flex;align-items:end;justify-content:space-between;gap:20px}.heading h1{margin:0}.heading p,.editor-title p{color:#687285;line-height:1.6;margin-top:9px}.tabs{margin-top:28px;border-bottom:1px solid #e2e6ef}.category,.country-list{background:#fff;border:1px solid #e6e9f0;border-radius:14px;margin-top:15px;overflow:hidden}.category-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 20px}.category-title{display:flex;align-items:center;gap:12px}.category-title div{display:flex;flex-direction:column;gap:3px}.category-title small,.country-row small,.hint{color:#737d8d;font-size:12px}.icon{width:40px;height:40px;display:grid;place-items:center;border-radius:10px;background:#eef0ff;color:#5865ce}.items{display:flex;flex-wrap:wrap;gap:8px;padding:0 20px 18px}.item{display:flex;align-items:center;gap:6px;background:#f5f6fa;color:#485368;border-radius:7px;padding:7px 9px;font-size:13px}.item .q-icon{color:#6570cf}.country-search{margin-top:22px;max-width:440px}.country-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:13px 20px;border-bottom:1px solid #eef0f4}.country-row span{display:flex;align-items:center;gap:14px}.country-row strong{font-size:14px}.empty{padding:30px;color:#687285}.alert,.success{margin-top:20px;background:#fff1f0;color:#a53535}.success{background:#eaf9f1;color:#287954}.note{margin-top:20px}.editor{width:440px;max-width:95vw;border-radius:16px;padding:12px}.editor-title{display:flex;justify-content:space-between}.editor h2{font-size:21px;font-weight:800}.editor-form{display:grid;gap:17px}.editor .alert{margin:0 0 16px}@media(max-width:650px){.heading{align-items:start;flex-direction:column}.category-head{align-items:start;flex-direction:column}}
 </style>

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const props = defineProps({
   transactions: { type: Array, default: () => [] },
@@ -168,6 +168,7 @@ const pendingW = computed(() => pendingX.value !== null
 
 // ─── interacción ──────────────────────────────────────────────────────────────
 const active     = ref(null)
+watch(() => props.month, () => { active.value = null })
 const activeData = computed(() => active.value ? byDay.value.get(active.value) : null)
 function toggle(d) {
   if (!byDay.value.has(d)) return
@@ -182,6 +183,7 @@ function close() { active.value = null }
     <!-- cabecera -->
     <div class="dcc-header">
       <div>
+        <span class="dcc-eyebrow">PANORAMA DEL MES</span>
         <h3 class="dcc-title">Flujo financiero mensual</h3>
         <p class="dcc-subtitle">Ciclo del 1 al {{ days }} de {{ monthName(month) }}</p>
       </div>
@@ -222,7 +224,7 @@ function close() { active.value = null }
     </div>
 
     <!-- gráfico: width=100% en CSS, viewBox fijo → escala automática -->
-    <svg
+    <div class="dcc-chart-scroll"><svg
       :viewBox="`0 0 ${VW} ${VH}`"
       preserveAspectRatio="none"
       class="dcc-svg"
@@ -230,6 +232,10 @@ function close() { active.value = null }
       :aria-label="`Flujo financiero diario de ${monthName(month)}`"
       @click.self="close"
     >
+      <defs>
+        <linearGradient id="cash-income" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#35c99a"/><stop offset="1" stop-color="#13967a"/></linearGradient>
+        <linearGradient id="cash-expense" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ef9b87"/><stop offset="1" stop-color="#dc685c"/></linearGradient>
+      </defs>
       <!-- zona días pendientes -->
       <rect
         v-if="pendingX !== null"
@@ -268,7 +274,7 @@ function close() { active.value = null }
         :x="PAD_L - 4" :y="g.y + 4"
         text-anchor="end"
         class="axis-label"
-      >{{ fmtShort(g.v * 100) }}</text>
+      >{{ g.v < 0 ? '−' : '' }}{{ fmtShort(g.v) }}</text>
 
       <!-- barras e interacción por día -->
       <g
@@ -359,7 +365,8 @@ function close() { active.value = null }
         text-anchor="middle"
         class="axis-title"
       >Días del mes</text>
-    </svg>
+    </svg></div>
+    <p class="dcc-help">Selecciona un día con movimientos para ver el detalle.</p>
 
     <!-- desglose -->
     <transition name="slide-down">
@@ -406,23 +413,25 @@ function close() { active.value = null }
 
 <style scoped>
 .dcc-panel {
-  background: #fff;
-  border: 1px solid #e5eaf0;
-  border-radius: 14px;
-  padding: 22px 24px 18px;
+  background: linear-gradient(145deg, #ffffff 45%, #f5f8ff);
+  border: 1px solid #e2eaf3;
+  border-radius: 20px;
+  padding: 26px;
+  box-shadow: 0 12px 36px rgba(37, 65, 104, .07);
 }
 
 /* cabecera */
 .dcc-header { display: flex; justify-content: space-between; align-items: flex-start; }
-.dcc-title    { font-size: 16px; font-weight: 800; margin: 0; color: #1a2235; }
+.dcc-eyebrow { color:#617ba2; font-size:10px; font-weight:800; letter-spacing:.12em }
+.dcc-title    { font-size: 20px; font-weight: 800; margin: 4px 0 0; color: #1a314b; }
 .dcc-subtitle { font-size: 13px; color: #6b7889; margin: 3px 0 0; }
 .dcc-cal-icon { color: #9ca3af; flex-shrink: 0; }
 
 /* totales */
-.dcc-totals { display: flex; gap: 40px; margin-top: 18px; flex-wrap: wrap; }
-.dcc-total  { display: flex; flex-direction: column; gap: 2px; }
+.dcc-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }
+.dcc-total  { display: flex; flex-direction: column; gap: 6px; padding: 15px; min-width: 0; background: rgba(255,255,255,.8); border: 1px solid #e7eef5; border-radius: 14px; }
 .dcc-total span   { font-size: 13px; color: #6b7889; }
-.dcc-total strong { font-size: 22px; font-weight: 700; letter-spacing: -.3px; }
+.dcc-total strong { font-size: 20px; font-weight: 700; letter-spacing: -.3px; overflow-wrap:anywhere; }
 .dcc-income      { color: #16a34a; }
 .dcc-expense     { color: #dc2626; }
 .dcc-balance-pos { color: #2563eb; }
@@ -449,17 +458,19 @@ function close() { active.value = null }
 }
 
 /* elementos SVG */
-.pending-bg    { fill: #f3f4f6; }
+.dcc-chart-scroll { overflow-x:auto; }
+.dcc-help { margin:6px 0 0; color:#718299; font-size:12px; }
+.pending-bg    { fill: #edf2fa; }
 .pending-label { font-size: 14px; fill: #9ca3af; font-weight: 500; pointer-events: none; }
-.guide-line    { stroke: #e5e7eb; stroke-width: 1; }
+.guide-line    { stroke: #e4ebf4; stroke-width: 1; stroke-dasharray: 3 5; }
 .zero-line     { stroke: #9ca3af; stroke-width: 1.2; }
 .axis-label    { font-size: 9px; fill: #6b7280; }
 .axis-title    { font-size: 10px; fill: #6b7280; font-weight: 600; }
 .today-line    { stroke: #6b7280; stroke-width: 1.2; stroke-dasharray: 5 3; }
 .today-label   { font-size: 10px; fill: #374151; font-weight: 600; }
 
-.bar-income    { fill: #16a34a; }
-.bar-expense   { fill: #dc2626; }
+.bar-income    { fill: url(#cash-income); }
+.bar-expense   { fill: url(#cash-expense); }
 .day-group     { cursor: pointer; }
 .day-group:focus { outline: none; }
 .day-group:focus-visible .bar-income,
@@ -467,8 +478,9 @@ function close() { active.value = null }
 .day-active .bar-income  { fill: #15803d; }
 .day-active .bar-expense { fill: #b91c1c; }
 
-.balance-path { stroke: #2563eb; stroke-width: 2; }
-.balance-dot  { fill: #2563eb; }
+.balance-path { stroke: #486de1; stroke-width: 2.5; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+.balance-dot  { fill: #486de1; stroke:#fff; stroke-width:1.5; pointer-events:none; }
+.today-line,.today-label { pointer-events:none; }
 .dot-active   { fill: #1d4ed8; }
 
 /* desglose */
@@ -496,7 +508,10 @@ function close() { active.value = null }
 .slide-down-leave-to { opacity: 0; transform: translateY(-6px); }
 
 @media (max-width: 500px) {
-  .dcc-totals { gap: 22px; }
+  .dcc-panel { padding:18px; }
+  .dcc-totals { grid-template-columns:1fr; gap:8px; }
+  .dcc-total { padding:12px; }
   .dcc-total strong { font-size: 18px; }
+  .dcc-svg { min-width: 580px; }
 }
 </style>
