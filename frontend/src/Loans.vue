@@ -7,6 +7,7 @@ const props = defineProps({
   api: { type: Function, required: true },
   house: { type: Object, required: true }
 })
+const emit = defineEmits(['payment-saved'])
 const loans = ref([])
 const loading = ref(true), busy = ref(false), error = ref(''), dialogError = ref(''), notice = ref('')
 const dialog = ref(''), selected = ref(null)
@@ -47,6 +48,11 @@ function openDetails(loan) {
   dialogError.value = ''
   dialog.value = 'edit'
 }
+function openDelete(loan) {
+  selected.value = loan
+  dialogError.value = ''
+  dialog.value = 'delete'
+}
 async function savePayment() {
   if (busy.value) return
   busy.value = true
@@ -55,12 +61,13 @@ async function savePayment() {
     const cents = parseCents(payment.amount)
     if (cents <= 0) throw new Error('Introduce un importe mayor que cero.')
     if (cents > selected.value.remaining_cents) throw new Error('El abono no puede superar el saldo pendiente.')
-    await props.api(`/houses/${props.house.id}/loans/${selected.value.id}/payments`, {
+    const result = await props.api(`/houses/${props.house.id}/loans/${selected.value.id}/payments`, {
       method: 'POST',
       body: JSON.stringify({ amount_cents: cents, paid_on: payment.paid_on, notes: payment.notes.trim() || null })
     })
     dialog.value = ''
-    notice.value = 'Abono registrado.'
+    notice.value = 'Abono registrado como ingreso.'
+    if (result.transaction) emit('payment-saved', result.transaction)
     await load()
   } catch (e) { dialogError.value = e.message } finally { busy.value = false }
 }
@@ -80,7 +87,17 @@ async function saveDetails() {
     await load()
   } catch (e) { dialogError.value = e.message } finally { busy.value = false }
 }
-watch(() => props.house.id, () => {
+async function deleteLoan() {
+  if (busy.value) return
+  busy.value = true
+  dialogError.value = ''
+  try {
+    await props.api(`/houses/${props.house.id}/loans/${selected.value.id}`, { method: 'DELETE' })
+    dialog.value = ''
+    notice.value = 'Préstamo eliminado.'
+    await load()
+  } catch (e) { dialogError.value = e.message } finally { busy.value = false }
+}watch(() => props.house.id, () => {
   loans.value = []
   dialog.value = ''
   notice.value = ''
@@ -133,6 +150,7 @@ onMounted(load)
           <div class="loan-actions">
             <q-btn flat no-caps color="primary" icon="edit" label="Editar datos" :aria-label="`Editar préstamo de ${loan.borrower}`" @click="openDetails(loan)" />
             <q-btn v-if="loan.remaining_cents > 0" unelevated no-caps color="primary" icon="add" label="Registrar abono" :aria-label="`Registrar abono de ${loan.borrower}`" @click="openPayment(loan)" />
+            <q-btn flat no-caps color="negative" icon="delete_outline" label="Eliminar" :aria-label="`Eliminar préstamo de ${loan.borrower}`" @click="openDelete(loan)" />
           </div>
         </article>
       </div>
@@ -141,13 +159,13 @@ onMounted(load)
     <q-dialog :model-value="!!dialog" :persistent="busy" @update:model-value="value => { if (!value && !busy) dialog = '' }">
       <q-card class="loan-dialog">
         <q-card-section class="dialog-heading">
-          <div><h2>{{ dialog === 'payment' ? 'Registrar abono' : 'Editar préstamo' }}</h2><p>{{ selected?.borrower }}</p></div>
+          <div><h2>{{ dialog === 'payment' ? 'Registrar abono' : dialog === 'delete' ? 'Eliminar préstamo' : 'Editar préstamo' }}</h2><p>{{ selected?.borrower }}</p></div>
           <q-btn flat round dense icon="close" aria-label="Cerrar" :disable="busy" @click="dialog = ''" />
         </q-card-section>
         <q-card-section>
           <q-banner v-if="dialogError" class="dialog-error" role="alert" rounded>{{ dialogError }}</q-banner>
           <q-form v-if="dialog === 'payment'" class="loan-form" @submit="savePayment">
-            <p class="dialog-hint">Saldo pendiente {{ selected ? money(selected.remaining_cents) : '' }}. Este registro no crea un movimiento de ingreso.</p>
+            <p class="dialog-hint">Saldo pendiente {{ selected ? money(selected.remaining_cents) : '' }}. Se registrará un movimiento de ingreso por el importe abonado.</p>
             <q-input v-model="payment.amount" outlined inputmode="decimal" :label="`Importe en ${house.currency}`" required :disable="busy" hint="Hasta dos decimales" />
             <q-input v-model="payment.paid_on" outlined type="date" label="Fecha del abono" stack-label required :disable="busy" />
             <q-input v-model="payment.notes" outlined type="textarea" label="Notas (opcional)" maxlength="500" :disable="busy" />
@@ -159,6 +177,15 @@ onMounted(load)
             <q-input v-model="details.notes" outlined type="textarea" label="Notas (opcional)" maxlength="500" :disable="busy" />
             <q-btn type="submit" unelevated no-caps color="primary" label="Guardar cambios" :loading="busy" />
           </q-form>
+          <template v-else-if="dialog === 'delete'">
+            <p><strong>{{ selected?.borrower }}</strong></p>
+            <p class="dialog-hint">Prestado el {{ displayDate(selected?.occurred_on) }} · {{ selected ? money(selected.amount_cents) : '' }}</p>
+            <p>¿Eliminar este préstamo y todos sus abonos? Esta acción no se puede deshacer.</p>
+            <q-card-actions align="right" class="q-mt-sm">
+              <q-btn flat no-caps label="Cancelar" :disable="busy" @click="dialog = ''" />
+              <q-btn unelevated no-caps color="negative" label="Eliminar préstamo" :loading="busy" @click="deleteLoan" />
+            </q-card-actions>
+          </template>
         </q-card-section>
       </q-card>
     </q-dialog>

@@ -20,6 +20,7 @@ pub struct Loan {
 pub struct LoanPayment {
     pub id: u64,
     pub loan_id: u64,
+    pub transaction_id: Option<u64>,
     pub amount_cents: i64,
     pub paid_on: String,
     pub notes: Option<String>,

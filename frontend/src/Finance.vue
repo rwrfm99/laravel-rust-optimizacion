@@ -114,6 +114,10 @@ watch(() => props.section, async section => {
   catch (e) { error.value = `No se pudieron actualizar los nomencladores. ${e.message}` }
 })
 function updateHouse(house) { houses.value = houses.value.map(current => current.id === house.id ? house : current); message.value = 'Datos de la casa actualizados.' }
+function onLoanPayment(transaction) {
+  transactions.value = [transaction, ...transactions.value.filter(t => t.id !== transaction.id)]
+    .sort((a, b) => b.occurred_on.localeCompare(a.occurred_on) || b.id - a.id)
+}
 onMounted(loadInitial)
 </script>
 
@@ -136,7 +140,7 @@ onMounted(loadInitial)
             @saved="updateBudget" />
         </template>
       </FinancialPlan>
-      <Loans v-if="section === 'prestamos'" :api="api" :house="activeHouse" :transactions="transactions" />
+      <Loans v-if="section === 'prestamos'" :api="api" :house="activeHouse" :transactions="transactions" @payment-saved="onLoanPayment" />
       <HouseProfile v-show="section === 'casas'" :house="activeHouse" :countries="countries" :api="api" :is-admin="isAdmin" @updated="updateHouse" />
       <ElectricityEstimate v-show="section === 'casas'" :house="activeHouse" />
       <div v-show="section === 'movimientos'" class="table-card">

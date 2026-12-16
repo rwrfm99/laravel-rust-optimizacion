@@ -31,6 +31,7 @@ pub fn routes(route: &mut Router) {
         route.get("/api/houses/{house}/loans", loans::index);
         route.post("/api/houses/{house}/loans", loans::store);
         route.put("/api/houses/{house}/loans/{loan}", loans::update);
+        route.delete("/api/houses/{house}/loans/{loan}", loans::destroy);
         route.post("/api/houses/{house}/loans/{loan}/payments", loan_payments::store);
         route.get("/api/houses/{house}/budgets", budgets::index);
         route.post("/api/houses/{house}/budgets", budgets::store);
