@@ -7,8 +7,9 @@ import BudgetCategories from './BudgetCategories.vue'
 import MovementForm from './MovementForm.vue'
 import Loans from './Loans.vue'
 import LoanReminders from './LoanReminders.vue'
+import FloatingMovement from './FloatingMovement.vue'
 
-const props = defineProps({ api: { type: Function, required: true }, isAdmin: Boolean, section: { type: String, default: 'inicio' } })
+const props = defineProps({ api: { type: Function, required: true }, isAdmin: Boolean, userId: { type: [String, Number], required: true }, section: { type: String, default: 'inicio' } })
 const emit = defineEmits(['show-debts', 'show-loans'])
 const sections = {
   inicio: ['Tu dinero, más claro', 'Organiza los ingresos y gastos de cada casa en un solo lugar.'],
@@ -223,6 +224,7 @@ onMounted(loadInitial)
         </div>
       </div>
     </template>
+    <FloatingMovement v-if="houses.length" :user-id="userId" :disabled="!houseReady || busy || !!dialog" @add="openDialog('movement')" />
     <q-dialog :model-value="!!dialog" :persistent="busy" aria-labelledby="finance-dialog-title"
       @update:model-value="value => { if (!value) closeDialog() }">
       <q-card class="dialog-card">
@@ -264,6 +266,7 @@ onMounted(loadInitial)
 .finance-top h1 { margin: 0; font-size: 23px; line-height: 1.3; letter-spacing: 0; color: #24354a; }
 @media(max-width:650px) { .finance-top { flex-direction: row; align-items: center; flex-wrap: wrap; } }
 .toolbar-house-select { min-width: 150px; max-width: min(220px, 38vw); color: #24354a; background: white; border-radius: 8px; }
+@media(max-width:600px) { .toolbar-house-select { width: 100%; max-width: 120px; min-width: 0; } }
 .house-actions { display: flex; justify-content: flex-end; }
 .house-actions:empty { display: none; }
 .movement-actions, .movements td:nth-child(3), .movements td:nth-child(4) { white-space: nowrap }
