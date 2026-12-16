@@ -1,6 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { debtPayload, loanStatus, localDate, paymentPayload } from './loans.js'
+import { debtPayload, loanStatus, localDate, paymentLimit, paymentPayload } from './loans.js'
 import MovementForm from './MovementForm.vue'
 
 const props = defineProps({
@@ -11,13 +11,14 @@ const props = defineProps({
   planLines: { type: Array, default: () => [] },
   debts: Boolean
 })
-const emit = defineEmits(['payment-saved', 'debt-removed', 'loan-removed'])
+const emit = defineEmits(['payment-saved', 'payment-removed', 'debt-removed', 'loan-removed'])
 const resource = computed(() => props.debts ? 'debts' : 'loans')
 const path = computed(() => `/houses/${props.house.id}/${resource.value}`)
 const noun = computed(() => props.debts ? 'deuda' : 'préstamo')
 const loans = ref([])
 const loading = ref(true), busy = ref(false), error = ref(''), dialogError = ref(''), notice = ref('')
 const dialog = ref(''), selected = ref(null)
+const selectedPayment = ref(null)
 const payment = reactive({ amount: '', paid_on: '', notes: '' })
 const details = reactive({ person: '', amount: '', occurred_on: '', due_on: '', notes: '' })
 let version = 0
@@ -39,6 +40,7 @@ const dialogTitle = computed(() => {
   if (dialog.value === 'create') return 'Registrar deuda'
   if (dialog.value === 'create-loan') return 'Registrar préstamo'
   if (dialog.value === 'payment') return 'Registrar abono'
+  if (dialog.value === 'delete-payment') return 'Eliminar abono'
   return `${dialog.value === 'delete' ? 'Eliminar' : 'Editar'} ${noun.value}`
 })
 const money = (amount, currency = props.house.currency) => `${currency} ${(amount / 100).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -60,12 +62,16 @@ async function load() {
   }
 }
 
-function openDialog(mode, loan = null) {
+function openDialog(mode, loan = null, item = null) {
   selected.value = loan
+  selectedPayment.value = item
   notice.value = ''
   dialogError.value = ''
   if (mode === 'payment') {
-    Object.assign(payment, { amount: '', paid_on: localDate(), notes: '' })
+    Object.assign(payment, {
+      amount: item ? (item.amount_cents / 100).toFixed(2) : '',
+      paid_on: item?.paid_on || localDate(), notes: item?.notes || ''
+    })
   } else if (mode === 'create' || mode === 'edit') {
     Object.assign(details, {
       person: loan ? person(loan) : '', amount: '', occurred_on: loan?.occurred_on || localDate(),
@@ -95,11 +101,23 @@ async function submit(action) {
 
 async function savePayment() {
   const loan = selected.value
-  const { transaction } = await props.api(`${path.value}/${loan.id}/payments`, {
-    method: 'POST', body: JSON.stringify(paymentPayload(payment, loan))
+  const item = selectedPayment.value
+  const url = `${path.value}/${loan.id}/payments`
+  const { transaction } = await props.api(item ? `${url}/${item.id}` : url, {
+    method: item ? 'PUT' : 'POST', body: JSON.stringify(paymentPayload(payment, loan, item))
   })
   if (transaction && selected.value === loan) emit('payment-saved', transaction)
+  if (item) return 'Abono y movimiento actualizados.'
   return props.debts ? 'Abono registrado como gasto.' : 'Abono registrado como ingreso.'
+}
+
+async function deletePayment() {
+  const loan = selected.value
+  const { transaction_id } = await props.api(`${path.value}/${loan.id}/payments/${selectedPayment.value.id}`, {
+    method: 'DELETE'
+  })
+  if (transaction_id) emit('payment-removed', transaction_id)
+  return transaction_id ? 'Abono y movimiento eliminados.' : 'Abono eliminado.'
 }
 
 async function saveLoan(movement, loan) {
@@ -190,8 +208,20 @@ watch(path, () => {
           <q-expansion-item :label="`Historial de abonos (${loan.payments.length})`" icon="history" dense>
             <div v-if="loan.payments.length" class="payments">
               <div v-for="item in loan.payments" :key="item.id" class="payment-row">
-                <div><strong>{{ displayDate(item.paid_on) }}</strong><small v-if="item.notes">{{ item.notes }}</small></div>
+                <div>
+                  <strong>{{ displayDate(item.paid_on) }}</strong>
+                  <small v-if="item.notes">{{ item.notes }}</small>
+                  <small v-if="!item.transaction_id">Sin movimiento vinculado</small>
+                </div>
                 <strong>{{ money(item.amount_cents, loan.currency) }}</strong>
+                <div class="payment-actions">
+                  <q-btn flat round color="primary" icon="edit" :disable="busy"
+                    :aria-label="`Editar abono de ${person(loan)} del ${displayDate(item.paid_on)}`"
+                    @click="openDialog('payment', loan, item)"><q-tooltip>Editar abono</q-tooltip></q-btn>
+                  <q-btn flat round color="negative" icon="delete_outline" :disable="busy"
+                    :aria-label="`Eliminar abono de ${person(loan)} del ${displayDate(item.paid_on)}`"
+                    @click="openDialog('delete-payment', loan, item)"><q-tooltip>Eliminar abono</q-tooltip></q-btn>
+                </div>
               </div>
             </div>
             <p v-else class="payment-empty">Aún no hay abonos registrados.</p>
@@ -224,14 +254,25 @@ watch(path, () => {
           <MovementForm v-if="dialog === 'create-loan'" :house="house" :catalog="catalog" :budgets="budgets"
             :plan-lines="planLines" :busy="busy" force-loan @save="saveLoan" />
           <q-form v-if="dialog === 'payment'" class="loan-form" @submit="submit(savePayment)">
-            <p class="dialog-hint">Saldo pendiente de {{ money(selected.remaining_cents, selected.currency) }}. El abono se registrará como {{ debts ? 'gasto' : 'ingreso' }} en Movimientos.</p>
+            <p class="dialog-hint" v-if="selectedPayment">Saldo máximo para este abono {{ money(paymentLimit(selected, selectedPayment), selected.currency) }}. Se actualizará el movimiento vinculado si existe.</p>
+            <p class="dialog-hint" v-else>Saldo pendiente de {{ money(selected.remaining_cents, selected.currency) }}. El abono se registrará como {{ debts ? 'gasto' : 'ingreso' }} en Movimientos.</p>
             <q-input v-model="payment.amount" outlined inputmode="decimal" :label="`Importe en ${house.currency}`"
               aria-label="Importe del abono" required :disable="busy" hint="Hasta dos decimales" />
             <q-input v-model="payment.paid_on" outlined type="date" label="Fecha del abono" aria-label="Fecha del abono"
               :min="selected.occurred_on" :max="localDate()" stack-label required :disable="busy" />
             <q-input v-model="payment.notes" outlined autogrow label="Notas (opcional)" aria-label="Notas" maxlength="500" :disable="busy" />
-            <q-btn type="submit" unelevated no-caps color="primary" label="Guardar abono" :loading="busy" />
+            <q-btn type="submit" unelevated no-caps color="primary" :label="selectedPayment ? 'Guardar cambios' : 'Guardar abono'" :loading="busy" />
           </q-form>
+          <template v-else-if="dialog === 'delete-payment'">
+            <p><strong>{{ money(selectedPayment.amount_cents, selected.currency) }} · {{ displayDate(selectedPayment.paid_on) }}</strong></p>
+            <p v-if="selectedPayment.notes" class="dialog-hint">{{ selectedPayment.notes }}</p>
+            <p>El saldo pendiente aumentará a {{ money(paymentLimit(selected, selectedPayment), selected.currency) }}.</p>
+            <p>{{ selectedPayment.transaction_id ? 'También se eliminará el movimiento vinculado.' : 'Este abono no tiene un movimiento vinculado.' }} Esta acción no se puede deshacer.</p>
+            <q-card-actions align="right">
+              <q-btn flat no-caps label="Cancelar" :disable="busy" @click="dialog = ''" />
+              <q-btn unelevated no-caps color="negative" label="Eliminar abono" :loading="busy" @click="submit(deletePayment)" />
+            </q-card-actions>
+          </template>
           <q-form v-else-if="dialog === 'edit' || dialog === 'create'" class="loan-form" @submit="submit(saveDetails)">
             <p v-if="dialog === 'create'" class="dialog-hint">Anota el saldo que ya debes. Esto no genera un ingreso. Para registrar también la entrada de dinero, usa Movimientos y marca «Es un préstamo recibido» al crear el ingreso.</p>
             <q-input v-model="details.person" outlined :label="debts ? 'Acreedor' : 'Persona que recibió el préstamo'"
@@ -284,9 +325,11 @@ watch(path, () => {
 .loan-amounts div{display:flex;flex-direction:column;gap:6px;min-width:0}.loan-amounts strong{font-size:14px;overflow-wrap:anywhere}
 .loan-notes,.payment-empty,.dialog-hint{color:#637188;font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
 .payments{padding:0 8px}.payment-row{padding:12px 0;border-top:1px solid #edf0f5;font-size:13px}.payment-row small{display:block;color:#637188;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
+.payment-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center}
+.payment-actions{display:flex}
 .payment-empty{padding:8px}.loan-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:12px}
 .loan-empty{display:flex;gap:14px;align-items:start}.loan-empty p{margin:7px 0;color:#637188}
 .loan-notice{background:#e8f6ee;color:#216b4d;margin-bottom:15px}
 .loan-dialog{width:460px;max-width:95vw;border-radius:14px;padding:10px}.loan-form{display:grid;gap:16px}.dialog-error{background:#fff0f0;color:#a53535;margin-bottom:16px}.dialog-hint{margin:0}
-@media(max-width:700px){.loan-toolbar{flex-direction:column-reverse;align-items:stretch}.loan-summary{grid-template-columns:1fr}.loan-amounts{grid-template-columns:repeat(2,minmax(0,1fr))}.loan-card,.loan-summary article,.loan-empty{padding:17px}.loan-actions{justify-content:stretch}.loan-actions .q-btn{flex:1}}
+@media(max-width:700px){.loan-toolbar{flex-direction:column-reverse;align-items:stretch}.loan-summary{grid-template-columns:1fr}.loan-amounts{grid-template-columns:repeat(2,minmax(0,1fr))}.loan-card,.loan-summary article,.loan-empty{padding:17px}.loan-actions{justify-content:stretch}.loan-actions .q-btn{flex:1}.payment-row{grid-template-columns:minmax(0,1fr) auto}.payment-actions{grid-column:1/-1;justify-content:flex-end}}
 </style>

@@ -21,20 +21,15 @@ impl ValidatesRequest for PaymentInput {
 }
 
 impl PaymentInput {
-    pub fn validate_balance(&self, occurred_on: &str, available: i64) -> laravel::Result<()> {
-        if self.paid_on.as_str() < occurred_on {
-            laravel::validation::invalid!(paid_on => "La fecha del abono no puede ser anterior al inicio.");
-        }
-        if self.amount_cents <= 0 || self.amount_cents > available {
-            laravel::validation::invalid!(amount_cents => "El abono debe ser positivo y no puede superar el saldo pendiente.");
-        }
-        Ok(())
-    }
-
-    pub async fn update_transaction(&self, mut movement: Transaction, description: &str) -> laravel::Result<Transaction> {
+    pub async fn update_transaction(
+        amount_cents: i64,
+        paid_on: &str,
+        mut movement: Transaction,
+        description: &str,
+    ) -> laravel::Result<Transaction> {
         update!(movement {
-            amount_cents: self.amount_cents,
-            occurred_on: &self.paid_on,
+            amount_cents,
+            occurred_on: paid_on,
             description,
         })
         .await?;

@@ -110,59 +110,78 @@ pub async fn store(
 
     let category = resolve_category(&form).await?;
     db::transaction(async |_| {
-    let transaction = create!(Transaction {
-        house_id: house.id,
-        user_id: auth.id,
-        kind: &form.kind,
-        description: &form.description,
-        category: &category,
-        element_key: form.element_key.as_deref(),
-        amount_cents: form.amount_cents,
-        occurred_on: &form.occurred_on,
-    })
-    .await?;
+        let transaction = create!(Transaction {
+            house_id: house.id,
+            user_id: auth.id,
+            kind: &form.kind,
+            description: &form.description,
+            category: &category,
+            element_key: form.element_key.as_deref(),
+            amount_cents: form.amount_cents,
+            occurred_on: &form.occurred_on,
+        })
+        .await?;
 
-    let loan = create!(Loan {
-        house_id: house.id,
-        transaction_id: transaction.id,
-        borrower,
-        due_on: form.due_on.as_deref(),
-        notes: form.notes.as_deref(),
-        amount_cents: form.amount_cents,
-        currency: &house.currency,
-        occurred_on: &form.occurred_on,
-    })
-    .await?;
+        let loan = create!(Loan {
+            house_id: house.id,
+            transaction_id: transaction.id,
+            borrower,
+            due_on: form.due_on.as_deref(),
+            notes: form.notes.as_deref(),
+            amount_cents: form.amount_cents,
+            currency: &house.currency,
+            occurred_on: &form.occurred_on,
+        })
+        .await?;
 
-    Ok(Json(json!({ "transaction": linked_transaction(&transaction, loan.id), "loan": loan })))
-    }).await
+        Ok(Json(
+            json!({ "transaction": linked_transaction(&transaction, loan.id), "loan": loan }),
+        ))
+    })
+    .await
 }
 
 pub async fn update(auth: Authenticated<User>, form: ValidRequest<LoanUpdateInput>) -> laravel::Result<Json<Value>> {
     db::transaction(async |_| {
-    let (mut loan, _) = lock_loan(&auth, form.request()).await?;
-    validate_dates(&loan.occurred_on, form.due_on.as_deref())?;
-    let borrower = form.borrower.trim();
-    if borrower.is_empty() {
-        laravel::validation::invalid!(borrower => "Introduce el nombre de la persona.");
-    }
-    update!(loan {
-        borrower,
-        due_on: form.due_on.as_deref(),
-        notes: form.notes.as_deref(),
+        let mut loan = lock_loan(&auth, form.request()).await?;
+        validate_dates(&loan.occurred_on, form.due_on.as_deref())?;
+        let borrower = form.borrower.trim();
+        if borrower.is_empty() {
+            laravel::validation::invalid!(borrower => "Introduce el nombre de la persona.");
+        }
+        update!(loan {
+            borrower,
+            due_on: form.due_on.as_deref(),
+            notes: form.notes.as_deref(),
+        })
+        .await?;
+        Ok(Json(json!({ "loan": loan })))
     })
-    .await?;
-    Ok(Json(json!({ "loan": loan })))
-    }).await
+    .await
 }
 
 pub async fn destroy(auth: Authenticated<User>, request: Request) -> laravel::Result<Json<Value>> {
     db::transaction(async |_| {
         let loan = lock_loan(&auth, &request).await?;
-        LoanPayment::query().filter(LoanPayment::loan_id.eq(loan.id)).delete().await?;
+        LoanPayment::query()
+            .filter(LoanPayment::loan_id.eq(loan.id))
+            .delete()
+            .await?;
         loan.delete().await?;
         Ok(Json(json!({ "deleted": true })))
-    }).await
+    })
+    .await
+}
+
+pub async fn lock_loan(user: &User, request: &Request) -> laravel::Result<Loan> {
+    let house: House = request.model("house").await?;
+    houses::authorize(user, &house).await?;
+    let house_id = house.id;
+    let id: u64 = request.route("loan").and_then(|id| id.parse().ok()).or_abort(404)?;
+    db::query!("SELECT * FROM loans WHERE house_id = {house_id} AND id = {id} FOR UPDATE")
+        .select_one_as::<Loan>()
+        .await?
+        .or_abort(404)
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -194,7 +213,10 @@ async fn validate_transaction(form: &LoanStoreInput) -> laravel::Result<()> {
     if d.len() != 10
         || d[4] != b'-'
         || d[7] != b'-'
-        || !d.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+        || !d
+            .iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
     {
         laravel::validation::invalid!(occurred_on => "Usa el formato AAAA-MM-DD.");
     }

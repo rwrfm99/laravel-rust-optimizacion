@@ -132,6 +132,9 @@ function updateTransaction(transaction) {
   transactions.value = [transaction, ...transactions.value.filter(t => t.id !== transaction.id)]
     .sort((a, b) => b.occurred_on.localeCompare(a.occurred_on) || b.id - a.id)
 }
+function removeTransaction(id) {
+  transactions.value = transactions.value.filter(transaction => transaction.id !== id)
+}
 function unlinkDebt(id) {
   for (const transaction of transactions.value) {
     if (transaction.debt_id === id) transaction.debt_id = null
@@ -175,7 +178,8 @@ onMounted(loadInitial)
       </FinancialPlan>
       <Loans v-if="section === 'prestamos' || section === 'deudas'" :key="section" :debts="section === 'deudas'"
         :api="api" :house="activeHouse" :catalog="catalog" :budgets="budgets" :plan-lines="planLines"
-        @payment-saved="updateTransaction" @debt-removed="unlinkDebt" @loan-removed="unlinkLoan" />
+        @payment-saved="updateTransaction" @payment-removed="removeTransaction"
+        @debt-removed="unlinkDebt" @loan-removed="unlinkLoan" />
       <HouseProfile v-show="section === 'casas'" :house="activeHouse" :countries="countries" :api="api" :is-admin="isAdmin" @updated="updateHouse" />
       <ElectricityEstimate v-show="section === 'casas'" :house="activeHouse" />
       <div v-show="section === 'movimientos'" class="table-card">

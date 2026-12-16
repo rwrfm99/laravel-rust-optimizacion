@@ -16,7 +16,10 @@ struct MovementLink {
 }
 
 #[derive(db::FromRow)]
-struct LoanLink { transaction_id: u64, loan_id: u64 }
+struct LoanLink {
+    transaction_id: u64,
+    loan_id: u64,
+}
 
 #[laravel::input]
 pub struct TransactionInput {
@@ -67,8 +70,13 @@ pub async fn index(auth: Authenticated<User>, house: House) -> laravel::Result<J
         "SELECT transaction_id, id AS loan_id FROM loans WHERE house_id = {house_id}
          UNION ALL SELECT p.transaction_id, p.loan_id FROM loan_payments p
          JOIN loans l ON l.id = p.loan_id WHERE l.house_id = {house_id} AND p.transaction_id IS NOT NULL"
-    ).select_as::<LoanLink>().await?;
-    let loan_ids: HashMap<_, _> = loan_links.into_iter().map(|link| (link.transaction_id, link.loan_id)).collect();
+    )
+    .select_as::<LoanLink>()
+    .await?;
+    let loan_ids: HashMap<_, _> = loan_links
+        .into_iter()
+        .map(|link| (link.transaction_id, link.loan_id))
+        .collect();
     let items: Vec<_> = transactions
         .iter()
         .map(|transaction| match links.get(&transaction.id) {
@@ -78,7 +86,10 @@ pub async fn index(auth: Authenticated<User>, house: House) -> laravel::Result<J
                 item
             }
             Some(link) => debts::linked_transaction(transaction, link.parent_id),
-            None => match loan_ids.get(&transaction.id) { Some(id) => loans::linked_transaction(transaction, *id), None => json!(transaction) },
+            None => match loan_ids.get(&transaction.id) {
+                Some(id) => loans::linked_transaction(transaction, *id),
+                None => json!(transaction),
+            },
         })
         .collect();
     Ok(Json(json!({ "transactions": items })))
@@ -154,7 +165,11 @@ async fn authorized_transaction(user: &User, request: &Request) -> laravel::Resu
         laravel::validation::invalid!(transaction => "Edita o elimina este abono desde el historial de Préstamos realizados.");
     }
     if Loan::query().filter(Loan::transaction_id.eq(id)).exists().await?
-        || LoanPayment::query().filter(LoanPayment::transaction_id.eq(id)).exists().await? {
+        || LoanPayment::query()
+            .filter(LoanPayment::transaction_id.eq(id))
+            .exists()
+            .await?
+    {
         laravel::validation::invalid!(transaction => "Este movimiento está vinculado a un préstamo. Gestiona su seguimiento en Préstamos.");
     }
     Ok(transaction)

@@ -33,15 +33,27 @@ pub fn routes(route: &mut Router) {
         route.put("/api/houses/{house}/loans/{loan}", loans::update);
         route.delete("/api/houses/{house}/loans/{loan}", loans::destroy);
         route.post("/api/houses/{house}/loans/{loan}/payments", loan_payments::store);
-        route.put("/api/houses/{house}/loans/{loan}/payments/{payment}", loan_payments::update);
-        route.delete("/api/houses/{house}/loans/{loan}/payments/{payment}", loan_payments::destroy);
+        route.put(
+            "/api/houses/{house}/loans/{loan}/payments/{payment}",
+            loan_payments::update,
+        );
+        route.delete(
+            "/api/houses/{house}/loans/{loan}/payments/{payment}",
+            loan_payments::destroy,
+        );
         route.get("/api/houses/{house}/debts", debts::index);
         route.post("/api/houses/{house}/debts", debts::store);
         route.put("/api/houses/{house}/debts/{debt}", debts::update);
         route.delete("/api/houses/{house}/debts/{debt}", debts::destroy);
         route.post("/api/houses/{house}/debts/{debt}/payments", debt_payments::store);
-        route.put("/api/houses/{house}/debts/{debt}/payments/{payment}", debt_payments::update);
-        route.delete("/api/houses/{house}/debts/{debt}/payments/{payment}", debt_payments::destroy);
+        route.put(
+            "/api/houses/{house}/debts/{debt}/payments/{payment}",
+            debt_payments::update,
+        );
+        route.delete(
+            "/api/houses/{house}/debts/{debt}/payments/{payment}",
+            debt_payments::destroy,
+        );
         route.get("/api/houses/{house}/budgets", budgets::index);
         route.post("/api/houses/{house}/budgets", budgets::store);
         route.get("/api/houses/{house}/plan-lines", plan_lines::index);

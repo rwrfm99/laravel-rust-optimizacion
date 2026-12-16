@@ -33,9 +33,14 @@ export function debtPayload(form, existing = null) {
   return { ...details, occurred_on: date, amount_cents: positiveCents(form.amount) }
 }
 
-export function paymentPayload(form, loan) {
+export function paymentLimit(loan, existing = null) {
+  if (!existing) return loan.remaining_cents
+  return Math.max(0, loan.amount_cents - loan.paid_cents + existing.amount_cents)
+}
+
+export function paymentPayload(form, loan, existing = null) {
   const amount = positiveCents(form.amount)
-  if (amount > loan.remaining_cents) throw new Error('El abono no puede superar el saldo pendiente.')
+  if (amount > paymentLimit(loan, existing)) throw new Error('El abono no puede superar el saldo pendiente.')
   if (!form.paid_on) throw new Error('Indica la fecha del abono.')
   if (form.paid_on < loan.occurred_on) throw new Error('La fecha del abono no puede ser anterior al registro.')
   if (form.paid_on > localDate()) throw new Error('La fecha del abono no puede ser futura.')
