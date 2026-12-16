@@ -1,9 +1,9 @@
 use crate::http::handlers::houses;
-use crate::models::{House, PlanLine, User};
+use crate::models::{Category, House, PlanLine, User};
 use laravel::auth::Authenticated;
 use laravel::model::{create, update};
 use laravel::prelude::*;
-use laravel::validation::{ValidRequest, ValidatesRequest};
+use laravel::validation::{Sometimes, ValidRequest, ValidatesRequest};
 use serde_json::{Value, json};
 
 const MONTHLY_LINE_LIMIT: u64 = 1_000;
@@ -14,6 +14,8 @@ pub struct PlanLineInput {
     month: String,
     #[validate(required, max_length(20))]
     group: String,
+    #[validate(max_length(60))]
+    category_key: Sometimes<Option<String>>,
     #[validate(required, max_length(150))]
     name: String,
     amount_cents: i64,
@@ -43,11 +45,13 @@ pub async fn store(
 ) -> laravel::Result<Json<Value>> {
     houses::authorize(&auth, &house).await?;
     validate(&form)?;
+    let category_key = resolve_category(&form, None).await?;
     ensure_room(house.id, &form.month).await?;
     let line = create!(PlanLine {
         house_id: house.id,
         month: &form.month,
         group: &form.group,
+        category_key,
         name: form.name.trim(),
         amount_cents: form.amount_cents
     })
@@ -63,12 +67,14 @@ pub async fn update(auth: Authenticated<User>, form: ValidRequest<PlanLineInput>
         return Err(laravel::abort(404));
     }
     validate(&form)?;
+    let category_key = resolve_category(&form, Some(&line)).await?;
     if line.month != form.month {
         ensure_room(house.id, &form.month).await?;
     }
     update!(line {
         month: &form.month,
         group: &form.group,
+        category_key,
         name: form.name.trim(),
         amount_cents: form.amount_cents
     })
@@ -108,6 +114,38 @@ fn validate(form: &PlanLineInput) -> laravel::Result<()> {
         laravel::validation::invalid!(amount_cents => "Introduce un importe válido.");
     }
     Ok(())
+}
+
+fn category_kind(group: &str) -> Option<&'static str> {
+    match group {
+        "income" => Some("income"),
+        "savings" => None,
+        _ => Some("expense"),
+    }
+}
+
+async fn resolve_category(form: &PlanLineInput, current: Option<&PlanLine>) -> laravel::Result<Option<String>> {
+    let kind = category_kind(&form.group);
+    let key = match &form.category_key {
+        Sometimes::Missing => {
+            return Ok(current
+                .filter(|line| category_kind(&line.group) == kind)
+                .and_then(|line| line.category_key.clone()));
+        }
+        Sometimes::Present(None) => return Ok(None),
+        Sometimes::Present(Some(key)) => key,
+    };
+    let Some(kind) = kind else {
+        laravel::validation::invalid!(category_key => "La reserva de ahorro no lleva categoría.");
+    };
+    if !Category::query()
+        .filter(Category::key.eq(key) & Category::kind.eq(kind))
+        .exists()
+        .await?
+    {
+        laravel::validation::invalid!(category_key => "Selecciona una categoría válida para este tipo de concepto.");
+    }
+    Ok(Some(key.clone()))
 }
 
 async fn ensure_room(house_id: u64, month: &str) -> laravel::Result<()> {

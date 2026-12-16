@@ -188,3 +188,135 @@ async fn inaccessible_houses_are_hidden_before_input_validation(app: Application
     }
     Ok(())
 }
+
+#[laravel::test]
+async fn members_can_correct_and_delete_a_saved_transaction(app: Application) -> laravel::Result<()> {
+    let author = User::factory().create().await?;
+    let editor = User::factory().create().await?;
+    let house = create!(House {
+        name: "Casa",
+        currency: "USD"
+    })
+    .await?;
+    for user in [&author, &editor] {
+        create!(HouseMembership {
+            house_id: house.id,
+            user_id: user.id
+        })
+        .await?;
+    }
+    let url = format!("/api/houses/{}/transactions", house.id);
+    app.post(&url)
+        .acting_as(&author)
+        .json(json!({
+            "kind": "income", "category_key": "employment", "element_key": "salary",
+            "description": "Salario", "amount_cents": 9000, "occurred_on": "2026-12-15"
+        }))
+        .await
+        .assert_ok();
+    let transaction = Transaction::query()
+        .filter(Transaction::house_id.eq(house.id))
+        .first_or_fail()
+        .await?;
+    let item = format!("{url}/{}", transaction.id);
+    let corrected = json!({
+        "kind": "expense", "category_key": "utilities", "element_key": "electricity",
+        "description": "Factura de diciembre", "amount_cents": 1251, "occurred_on": "2027-01-02"
+    });
+
+    for (field, value) in [
+        ("amount_cents", json!(0)),
+        ("occurred_on", json!("2026-02-30")),
+        ("element_key", json!("salary")),
+        ("description", json!("")),
+    ] {
+        let mut invalid = corrected.clone();
+        invalid[field] = value;
+        app.put(&item)
+            .acting_as(&editor)
+            .json(invalid)
+            .await
+            .assert_unprocessable()
+            .assert_invalid(&[field]);
+    }
+    assert_eq!(Transaction::find_or_fail(transaction.id).await?.description, "Salario");
+
+    app.put(&item)
+        .acting_as(&editor)
+        .json(corrected)
+        .await
+        .assert_ok()
+        .assert_json(json!({"transaction": {"id": transaction.id, "description": "Factura de diciembre"}}));
+    app.get(&url)
+        .acting_as(&author)
+        .await
+        .assert_ok()
+        .assert_json_count_at("transactions", 1)
+        .assert_json_fragment(json!({
+            "id": transaction.id, "user_id": author.id, "house_id": house.id,
+            "kind": "expense", "category": "Servicios del hogar", "element_key": "electricity",
+            "description": "Factura de diciembre", "amount_cents": 1251, "occurred_on": "2027-01-02"
+        }));
+    app.delete(&item)
+        .acting_as(&editor)
+        .await
+        .assert_ok()
+        .assert_json(json!({"deleted": true}));
+    app.assert_model_missing(&transaction).await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn transaction_changes_require_access_and_a_matching_house(app: Application) -> laravel::Result<()> {
+    let member = User::factory().create().await?;
+    let own = create!(House {
+        name: "Casa propia",
+        currency: "USD"
+    })
+    .await?;
+    let other = create!(House {
+        name: "Casa ajena",
+        currency: "USD"
+    })
+    .await?;
+    create!(HouseMembership {
+        house_id: own.id,
+        user_id: member.id
+    })
+    .await?;
+    let transaction = create!(Transaction {
+        house_id: other.id,
+        user_id: member.id,
+        kind: "expense",
+        category: "Servicios del hogar",
+        description: "Factura original",
+        amount_cents: 1250,
+        occurred_on: "2026-12-15"
+    })
+    .await?;
+    let update = json!({
+        "kind": "expense", "category_key": "utilities", "element_key": "electricity",
+        "description": "Cambio", "amount_cents": 1251, "occurred_on": "2026-12-16"
+    });
+    let actual = format!("/api/houses/{}/transactions/{}", other.id, transaction.id);
+    let mismatched = format!("/api/houses/{}/transactions/{}", own.id, transaction.id);
+
+    app.put(&actual).json(update.clone()).await.assert_unauthorized();
+    app.delete(&actual)
+        .header("Accept", "application/json")
+        .await
+        .assert_unauthorized();
+    for url in [&actual, &mismatched] {
+        app.put(url)
+            .acting_as(&member)
+            .json(update.clone())
+            .await
+            .assert_not_found();
+        app.delete(url).acting_as(&member).await.assert_not_found();
+    }
+    assert_eq!(
+        Transaction::find_or_fail(transaction.id).await?.description,
+        "Factura original"
+    );
+    Ok(())
+}

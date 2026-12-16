@@ -12,11 +12,12 @@ const form = reactive({ name: '', email: '', password: '', role: 'usuario' })
 const roleName = ref('')
 const drawer = ref(false)
 const $q = useQuasar()
-const financePages = ['inicio', 'movimientos', 'presupuestos', 'casas']
+const financePages = ['inicio', 'movimientos', 'presupuestos', 'prestamos', 'casas']
 const navigation = [
   { key: 'inicio', label: 'Resumen', icon: 'dashboard' },
   { key: 'movimientos', label: 'Movimientos', icon: 'receipt_long' },
   { key: 'presupuestos', label: 'Presupuestos', icon: 'account_balance_wallet' },
+  { key: 'prestamos', label: 'Préstamos realizados', icon: 'handshake' },
   { key: 'casas', label: 'Casas', icon: 'home_work' },
   { key: 'nomencladores', label: 'Nomencladores', icon: 'category', admin: true },
   { key: 'admin', label: 'Usuarios y roles', icon: 'manage_accounts', admin: true }

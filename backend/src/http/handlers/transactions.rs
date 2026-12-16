@@ -1,13 +1,13 @@
 use crate::http::handlers::{catalog, houses};
 use crate::models::{Category, House, Transaction, User};
 use laravel::auth::Authenticated;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::prelude::*;
-use laravel::validation::ValidatesRequest;
+use laravel::validation::{ValidRequest, ValidatesRequest};
 use serde_json::{Value, json};
 
 #[laravel::input]
-pub struct NewTransaction {
+pub struct TransactionInput {
     #[validate(required, max_length(10))]
     kind: String,
     #[validate(required, max_length(150))]
@@ -23,7 +23,7 @@ pub struct NewTransaction {
     occurred_on: String,
 }
 
-impl ValidatesRequest for NewTransaction {
+impl ValidatesRequest for TransactionInput {
     async fn authorize(request: &Request) -> laravel::Result<bool> {
         houses::authorize_request(request).await
     }
@@ -43,9 +43,60 @@ pub async fn index(auth: Authenticated<User>, house: House) -> laravel::Result<J
 pub async fn store(
     auth: Authenticated<User>,
     house: House,
-    Valid(form): Valid<NewTransaction>,
+    Valid(form): Valid<TransactionInput>,
 ) -> laravel::Result<Json<Value>> {
     houses::authorize(&auth, &house).await?;
+    let category = validate(&form).await?;
+    let transaction = create!(Transaction {
+        house_id: house.id,
+        user_id: auth.id,
+        kind: &form.kind,
+        description: &form.description,
+        category: &category,
+        element_key: form.element_key.as_deref(),
+        amount_cents: form.amount_cents,
+        occurred_on: &form.occurred_on
+    })
+    .await?;
+    Ok(Json(json!({ "transaction": transaction })))
+}
+
+pub async fn update(auth: Authenticated<User>, form: ValidRequest<TransactionInput>) -> laravel::Result<Json<Value>> {
+    let mut transaction = authorized_transaction(&auth, form.request()).await?;
+    let category = validate(&form).await?;
+    update!(transaction {
+        kind: &form.kind,
+        description: &form.description,
+        category: &category,
+        element_key: form.element_key.as_deref(),
+        amount_cents: form.amount_cents,
+        occurred_on: &form.occurred_on
+    })
+    .await?;
+    Ok(Json(json!({ "transaction": transaction })))
+}
+
+pub async fn destroy(auth: Authenticated<User>, request: Request) -> laravel::Result<Json<Value>> {
+    let transaction = authorized_transaction(&auth, &request).await?;
+    transaction.delete().await?;
+    Ok(Json(json!({ "deleted": true })))
+}
+
+async fn authorized_transaction(user: &User, request: &Request) -> laravel::Result<Transaction> {
+    let house: House = request.model("house").await?;
+    houses::authorize(user, &house).await?;
+    let id: u64 = request
+        .route("transaction")
+        .and_then(|id| id.parse().ok())
+        .or_abort(404)?;
+    Transaction::query()
+        .filter(Transaction::house_id.eq(house.id) & Transaction::id.eq(id))
+        .first()
+        .await?
+        .or_abort(404)
+}
+
+async fn validate(form: &TransactionInput) -> laravel::Result<String> {
     if form.kind != "income" && form.kind != "expense" {
         laravel::validation::invalid!(kind => "Selecciona ingreso o gasto.");
     }
@@ -107,16 +158,5 @@ pub async fn store(
     if year == 0 || month == 0 || month > 12 || day == 0 || day > days[month] {
         laravel::validation::invalid!(occurred_on => "Introduce una fecha válida.");
     }
-    let transaction = create!(Transaction {
-        house_id: house.id,
-        user_id: auth.id,
-        kind: &form.kind,
-        description: &form.description,
-        category: &category,
-        element_key: form.element_key.as_deref(),
-        amount_cents: form.amount_cents,
-        occurred_on: &form.occurred_on
-    })
-    .await?;
-    Ok(Json(json!({ "transaction": transaction })))
+    Ok(category)
 }

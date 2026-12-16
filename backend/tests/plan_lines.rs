@@ -99,6 +99,82 @@ async fn plans_are_scoped_to_the_house_and_do_not_create_movements(app: Applicat
 }
 
 #[laravel::test]
+async fn plan_categories_follow_the_group_and_can_be_cleared(app: Application) -> laravel::Result<()> {
+    let member = User::factory().create().await?;
+    let house = create!(House {
+        name: "Casa",
+        currency: "EUR"
+    })
+    .await?;
+    create!(HouseMembership {
+        house_id: house.id,
+        user_id: member.id
+    })
+    .await?;
+    let url = format!("/api/houses/{}/plan-lines", house.id);
+    let mut input = json!({
+        "month": "2026-12", "group": "living", "name": "Alquiler",
+        "amount_cents": 75000, "category_key": "housing"
+    });
+    app.post(&url)
+        .acting_as(&member)
+        .json(input.clone())
+        .await
+        .assert_ok()
+        .assert_json_fragment(json!({"category_key": "housing"}));
+    let line = PlanLine::query()
+        .filter(PlanLine::house_id.eq(house.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(line.category_key.as_deref(), Some("housing"));
+    let item_url = format!("{url}/{}", line.id);
+
+    for (group, key) in [
+        ("income", "housing"),
+        ("debt", "employment"),
+        ("savings", "food"),
+        ("living", "unknown"),
+    ] {
+        input["group"] = json!(group);
+        input["category_key"] = json!(key);
+        app.put(&item_url)
+            .acting_as(&member)
+            .json(input.clone())
+            .await
+            .assert_unprocessable()
+            .assert_invalid(&["category_key"]);
+    }
+    assert_eq!(
+        PlanLine::find_or_fail(line.id).await?.category_key.as_deref(),
+        Some("housing")
+    );
+
+    input["group"] = json!("income");
+    input["name"] = json!("Salario");
+    input["category_key"] = json!("employment");
+    app.put(&item_url)
+        .acting_as(&member)
+        .json(input.clone())
+        .await
+        .assert_ok();
+    input.as_object_mut().unwrap().remove("category_key");
+    app.put(&item_url)
+        .acting_as(&member)
+        .json(input.clone())
+        .await
+        .assert_ok();
+    app.get(&url)
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .assert_json_fragment(json!({"category_key": "employment", "name": "Salario"}));
+    input["category_key"] = json!(null);
+    app.put(&item_url).acting_as(&member).json(input).await.assert_ok();
+    assert_eq!(PlanLine::find_or_fail(line.id).await?.category_key, None);
+    Ok(())
+}
+
+#[laravel::test]
 async fn plan_line_input_requires_valid_period_group_and_amount(app: Application) -> laravel::Result<()> {
     let admin = create!(User {
         name: "Admin",

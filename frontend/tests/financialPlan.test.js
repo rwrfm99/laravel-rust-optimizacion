@@ -1,6 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { annualPlan, summarizePlan, monthlyActuals } from '../src/financialPlan.js'
+import { annualPlan, summarizePlan, monthlyActuals, planCategories } from '../src/financialPlan.js'
+
+test('offers only matching catalog categories for each plan group', () => {
+  const expense = { key: 'food', kind: 'expense', name: 'Alimentación' }
+  const income = { key: 'work', kind: 'income', name: 'Trabajo' }
+  const catalog = [income, expense]
+  for (const group of ['living', 'debt', 'remittance', 'other']) {
+    assert.deepEqual(planCategories(catalog, group), [expense])
+  }
+  assert.deepEqual(planCategories(catalog, 'income'), [income])
+  assert.deepEqual(planCategories(catalog, 'savings'), [])
+  assert.deepEqual(planCategories([], 'living'), [])
+})
 
 test('keeps the savings reserve separate from expenses and calculates the free balance', () => {
   const lines = [
