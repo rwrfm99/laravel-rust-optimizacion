@@ -5,6 +5,8 @@ pub mod countries;
 pub mod debt_payments;
 pub mod debts;
 pub mod elements;
+pub mod financings;
+pub mod financing_payments;
 pub mod house_memberships;
 pub mod houses;
 pub mod loan_payments;

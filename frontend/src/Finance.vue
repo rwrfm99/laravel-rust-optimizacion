@@ -6,17 +6,19 @@ import FinancialPlan from './FinancialPlan.vue'
 import BudgetCategories from './BudgetCategories.vue'
 import MovementForm from './MovementForm.vue'
 import Loans from './Loans.vue'
+import Financings from './Financings.vue'
 import LoanReminders from './LoanReminders.vue'
 import FloatingMovement from './FloatingMovement.vue'
 
 const props = defineProps({ api: { type: Function, required: true }, isAdmin: Boolean, userId: { type: [String, Number], required: true }, section: { type: String, default: 'inicio' } })
-const emit = defineEmits(['show-debts', 'show-loans'])
+const emit = defineEmits(['show-debts', 'show-loans', 'show-financings'])
 const sections = {
   inicio: ['Tu dinero, más claro', 'Organiza los ingresos y gastos de cada casa en un solo lugar.'],
   movimientos: ['Movimientos', 'Consulta y registra ingresos y gastos.'],
   presupuestos: ['Presupuestos', 'Planifica tus gastos por categoría y mes.'],
   prestamos: ['Préstamos realizados', 'Controla los importes prestados, abonos y vencimientos.'],
   deudas: ['Deudas', 'Consulta a quién debes, cuánto te queda por pagar y cuándo vence cada deuda.'],
+  financiamientos: ['Financiamientos', 'Controla las compras y servicios financiados y sus pagos.'],
   casas: ['Casas', 'Gestiona los datos y accesos de cada casa.']
 }
 const heading = computed(() => sections[props.section] ?? sections.inicio)
@@ -182,6 +184,7 @@ onMounted(loadInitial)
         :api="api" :house="activeHouse" :catalog="catalog" :budgets="budgets" :plan-lines="planLines"
         @payment-saved="updateTransaction" @payment-removed="removeTransaction"
         @debt-removed="unlinkDebt" @loan-removed="unlinkLoan" />
+      <Financings v-if="section === 'financiamientos'" :api="api" :house="activeHouse" :catalog="catalog" @payment-saved="updateTransaction" @payment-removed="removeTransaction" />
       <HouseProfile v-show="section === 'casas'" :house="activeHouse" :countries="countries" :api="api" :is-admin="isAdmin" @updated="updateHouse" />
       <ElectricityEstimate v-show="section === 'casas'" :house="activeHouse" />
       <div v-show="section === 'movimientos'" class="table-card">
@@ -201,7 +204,10 @@ onMounted(loadInitial)
                 </td>
                 <td>{{ t.occurred_on }}</td>
                 <td :class="t.kind === 'income' ? 'income' : 'expense'">{{ t.kind === 'income' ? '+' : '−' }} {{ currency(t.amount_cents) }}</td>
-                <td v-if="t.debt_id" class="movement-actions">
+                <td v-if="t.financing_id" class="movement-actions">
+                  <q-btn flat no-caps color="primary" icon="link" label="Financiamientos" @click="emit('show-financings')"><q-tooltip>Gestiona este pago en Financiamientos.</q-tooltip></q-btn>
+                </td>
+                <td v-else-if="t.debt_id" class="movement-actions">
                   <q-btn flat no-caps color="primary" icon="link" label="Deudas" @click="emit('show-debts')">
                     <q-tooltip>Movimiento vinculado a una deuda. Gestiona el seguimiento en Deudas.</q-tooltip>
                   </q-btn>

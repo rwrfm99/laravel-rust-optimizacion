@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { PLAN_GROUPS, annualPlan, monthlyActuals, parseCents, planCategories, summarizePlan } from './financialPlan.js'
+import { PLAN_GROUPS, annualPlan, financingPlan, monthlyActuals, parseCents, planCategories, summarizePlan } from './financialPlan.js'
 import DailyCashChart from './DailyCashChart.vue'
 
 const props = defineProps({
@@ -24,10 +24,12 @@ const conceptName = computed({
 const adults = ref(null)
 let loadVersion = 0
 let copyVersion = 0
+let financingLoadVersion = 0
 const attemptedCopies = new Set()
 const validMonth = computed(() => /^\d{4}-(0[1-9]|1[0-2])$/.test(month.value) && !month.value.startsWith('0000'))
 const monthLines = computed(() => lines.value.filter(line => line.month === month.value))
 const debts = ref([]), debtError = ref(''), debtDialog = ref(false), selectedDebt = ref(null), debtAmount = ref(''), debtBusy = ref(false)
+const financings = ref([]), financingError = ref(''), financingLoading = ref(true)
 const currentMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
 const debtProjections = computed(() => month.value === currentMonth() ? debts.value.filter(d => d.currency === props.house.currency && d.monthly_payment_cents > 0).map(d => {
   const paid = (d.payments || []).filter(p => p.paid_on.startsWith(month.value)).reduce((sum, p) => sum + p.amount_cents, 0)
@@ -46,7 +48,9 @@ async function saveDebtAmount() {
     debtDialog.value = false; await loadDebts(); notice.value = 'Cuota de deuda actualizada.'
   } catch (e) { debtError.value = e.message } finally { debtBusy.value = false }
 }
-const summary = computed(() => summarizePlan([...monthLines.value, ...debtProjections.value.map(d => ({ group: 'debt', amount_cents: d.planned }))]))
+const financingLinesFor = period => financingPlan(financings.value, period, currentMonth(), props.house.currency).map(item => ({ ...item, month: period, group: 'debt', name: `Financiamiento: ${item.description}`, automatic: true }))
+const financingLines = computed(() => financingLinesFor(month.value))
+const summary = computed(() => summarizePlan([...monthLines.value, ...financingLines.value, ...debtProjections.value.map(d => ({ group: 'debt', amount_cents: d.planned }))]))
 const actuals = computed(() => monthlyActuals(props.transactions, month.value))
 const actualCategories = computed(() => {
   const totals = new Map()
@@ -54,20 +58,20 @@ const actualCategories = computed(() => {
   return [...totals].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value)
 })
 const maxActualCategory = computed(() => Math.max(1, ...actualCategories.value.map(item => item.value)))
-const hasPlan = computed(() => monthLines.value.length > 0 || debtProjections.value.length > 0)
+const hasPlan = computed(() => monthLines.value.length > 0 || debtProjections.value.length > 0 || financingLines.value.length > 0)
 const groups = computed(() => PLAN_GROUPS.map(group => ({
   ...group,
   lines: monthLines.value.filter(line => line.group === group.value)
     .map(line => ({ ...line, category: categoryByKey.value.get(line.category_key) }))
 })))
 const distribution = computed(() => [
-  { label: 'Manutención', value: summary.value.living, color: '#5266a9' },
+  { label: 'Manutención', value: summary.value.living, color: '#0753a2' },
   { label: 'Deudas', value: summary.value.debt, color: '#e39671' },
-  { label: 'Envíos y otros', value: summary.value.remittance + summary.value.other, color: '#8e9dba' },
+  { label: 'Envíos y otros', value: summary.value.remittance + summary.value.other, color: '#168ebc' },
   { label: 'Reserva de ahorro', value: summary.value.savings, color: '#5b9b85' }
 ])
 const maxDistribution = computed(() => Math.max(1, ...distribution.value.map(item => item.value)))
-const annual = computed(() => validMonth.value ? annualPlan(lines.value, month.value.slice(0, 4)) : [])
+const annual = computed(() => validMonth.value ? annualPlan([...lines.value, ...Array.from({ length: 12 }, (_, index) => financingLinesFor(`${month.value.slice(0, 4)}-${String(index + 1).padStart(2, '0')}`)).flat()], month.value.slice(0, 4)) : [])
 const plannedMonths = computed(() => annual.value.filter(item => item.hasPlan).length)
 const annualSavings = computed(() => annual.value.reduce((sum, item) => sum + item.totals.savings, 0))
 const annualMaximum = computed(() => Math.max(1, ...annual.value.flatMap(item => [item.totals.income, item.totals.target])))
@@ -90,6 +94,13 @@ async function loadDebts() {
   const houseId = props.house.id
   try { const result = await props.api(`/houses/${houseId}/debts`); if (houseId === props.house.id) { debts.value = result.debts; debtError.value = '' } }
   catch (e) { if (houseId === props.house.id) { debts.value = []; debtError.value = 'No se pudieron cargar las cuotas de deuda.' } }
+}
+async function loadFinancings() {
+  const houseId = props.house.id, version = ++financingLoadVersion
+  financingLoading.value = true
+  try { const result = await props.api(`/houses/${houseId}/financings`); if (houseId === props.house.id && version === financingLoadVersion) { financings.value = result.financings; financingError.value = '' } }
+  catch (e) { if (houseId === props.house.id && version === financingLoadVersion) { financings.value = []; financingError.value = 'No se pudieron cargar las cuotas de financiamiento. Los totales previstos pueden estar incompletos.' } }
+  finally { if (houseId === props.house.id && version === financingLoadVersion) financingLoading.value = false }
 }
 async function initializeMonth() {
   if (props.section !== 'presupuestos' || loading.value || !validMonth.value || month.value < currentMonth()) return
@@ -151,23 +162,26 @@ async function remove() {
   try { await props.api(`/houses/${props.house.id}/plan-lines/${deleteLine.value.id}`, { method: 'DELETE' }); deleteLine.value = null; await load(); notice.value = 'Concepto retirado del plan.' }
   catch (e) { deleteLine.value = null; error.value = e.message } finally { busy.value = false }
 }
-watch(() => props.house.id, () => { copyVersion++; busy.value = false; lines.value = []; debts.value = []; selectedDebt.value = null; debtAmount.value = ''; debtDialog.value = false; notice.value = ''; dialog.value = false; deleteLine.value = null; void load(); void loadDebts() })
-watch(() => props.section, section => { if (section === 'presupuestos' || section === 'inicio') void loadDebts() })
+watch(() => props.house.id, () => { copyVersion++; busy.value = false; lines.value = []; debts.value = []; financings.value = []; selectedDebt.value = null; debtAmount.value = ''; debtDialog.value = false; notice.value = ''; dialog.value = false; deleteLine.value = null; void load(); void loadDebts(); void loadFinancings() })
+watch(() => props.section, section => { if (section === 'presupuestos' || section === 'inicio') { void loadDebts(); void loadFinancings() } })
 watch(month, () => { notice.value = ''; dialog.value = false })
 watch([month, loading, () => props.section], () => { void initializeMonth() })
-onMounted(() => { void load(); void loadDebts() })
+onMounted(() => { void load(); void loadDebts(); void loadFinancings() })
 </script>
 
 <template>
   <section class="plan" aria-labelledby="plan-title">
     <div class="plan-heading" :class="{ 'summary-heading': true }"><h2 v-if="section === 'inicio'" id="plan-title">Resumen</h2><h2 v-if="section !== 'inicio'" id="plan-title">Presupuestos</h2><div class="plan-actions"><q-input v-model="month" outlined dense type="month" aria-label="Mes del plan" /><q-btn v-if="section === 'presupuestos'" unelevated no-caps color="primary" icon="add" label="Añadir concepto" :disable="loading || busy || !validMonth" @click="openNew()" /></div></div>
-    <slot v-if="validMonth && section === 'presupuestos'" :lines="loading || (error && !dialog) ? null : monthLines" />
+    <slot v-if="validMonth && section === 'presupuestos'" :lines="loading || financingLoading || (error && !dialog) || financingError ? null : [...monthLines, ...financingLines]" />
     <q-banner v-if="error && !dialog" class="plan-error" role="alert" rounded>{{ error }} <q-btn flat no-caps label="Reintentar" @click="load" /></q-banner><q-banner v-if="notice" class="plan-notice" role="status" rounded>{{ notice }}</q-banner>
     <q-banner v-if="debtError" class="plan-error" role="alert">{{ debtError }} <q-btn flat no-caps label="Reintentar" @click="loadDebts" /></q-banner>
+    <q-banner v-if="financingError" class="plan-error" role="alert">{{ financingError }} <q-btn flat no-caps label="Reintentar" @click="loadFinancings" /></q-banner>
     <q-dialog v-model="debtDialog"><q-card class="plan-dialog"><q-card-section><h3>Configurar cuota mensual</h3><p>Selecciona la deuda y el importe que planeas pagar cada mes.</p><q-banner v-if="debtError" class="plan-error" role="alert">{{ debtError }}</q-banner><q-form class="plan-form" @submit="saveDebtAmount"><q-select :model-value="selectedDebt" :options="debtOptions" emit-value map-options outlined label="Deuda" @update:model-value="selectDebt" /><q-input v-model="debtAmount" outlined inputmode="decimal" :label="`Cuota mensual en ${house.currency}`" hint="Introduce 0 para quitar la cuota" required /><q-btn type="submit" unelevated color="primary" no-caps label="Guardar cuota" :loading="debtBusy" /></q-form></q-card-section></q-card></q-dialog>
     <div v-if="loading" class="plan-empty" role="status">Cargando el plan…</div>
     <div v-else-if="!validMonth" class="plan-empty" role="status">Selecciona un mes válido para ver o editar el plan.</div>
-    <template v-else-if="!error">
+    <div v-else-if="financingLoading" class="plan-empty" role="status">Cargando cuotas de financiamiento…</div>
+    <template v-else-if="!error && !financingError">
+      <p v-if="financings.some(item => item.monthly_payment_cents && item.currency === house.currency)" class="comparison-note">Las cuotas de financiamiento son una estimación que comienza en el mes de adquisición; el calendario real puede ser distinto. Revisa los conceptos manuales para no presupuestar dos veces la misma cuota.</p>
       <div v-if="hasPlan" class="plan-stats first-stats"><article><span>Ingresos previstos</span><strong>{{ money(summary.income) }}</strong><small>Por mes</small></article><article><span>Gastos previstos</span><strong>{{ money(summary.expenses) }}</strong><small>Sin la reserva de ahorro</small></article><article><span>Reserva de ahorro</span><strong>{{ money(summary.savings) }}</strong><small>Objetivo mensual</small></article><article class="featured"><span>Balance libre previsto</span><strong>{{ money(summary.balance) }}</strong><small>Después de reservar el ahorro</small></article></div>
       <DailyCashChart v-if="section === 'inicio'" :transactions="transactions" :month="month" :currency="money" />
       <slot v-if="section === 'inicio'" name="after-panorama" />
@@ -179,7 +193,7 @@ onMounted(() => { void load(); void loadDebts() })
         <article v-if="section === 'presupuestos'" class="panel plan-insights"><div class="panel-heading"><div><h3>Objetivos del presupuesto</h3><p>Resumen de los importes previstos para {{ monthLabel(month) }}.</p></div></div><div class="comparison"><div><span>Disponible antes de ahorrar</span><strong>{{ money(summary.available) }}</strong></div><div><span>Ingreso objetivo con ahorro</span><strong>{{ money(summary.target) }}</strong></div><div><span>Disponible en un escenario sin deuda</span><strong>{{ money(summary.withoutDebt) }}</strong></div></div><q-input v-model.number="adults" outlined dense type="number" min="1" max="100" step="1" label="Adultos que aportan ingresos (opcional)" class="adult-input" /><div v-if="Number.isInteger(adults) && adults >= 1 && adults <= 100" class="comparison"><div><span>Ingreso mínimo por adulto</span><strong>{{ money(summary.expenses / adults) }}</strong></div><div><span>Ingreso objetivo por adulto</span><strong>{{ money(summary.target / adults) }}</strong></div></div><p class="comparison-note">El reparto es a partes iguales. La cantidad de adultos se usa solo para este cálculo y no se guarda.</p></article>
 
       </template>
-      <article v-if="section === 'inicio' && !hasPlan" class="panel actual-categories"><div class="panel-heading"><div><h3>Gastos registrados por categoría</h3><p>Movimientos reales de {{ monthLabel(month) }}.</p></div><q-icon name="insert_chart_outlined" size="22px" /></div><div v-if="actualCategories.length" class="distribution"><div v-for="item in actualCategories" :key="item.label" class="bar-row"><div><span>{{ item.label }}</span><strong>{{ money(item.value) }}</strong></div><div class="bar-track"><div class="bar-fill actual-fill" :style="{ width: `${item.value / maxActualCategory * 100}%` }"></div></div></div></div><p v-else class="comparison-note">No hay gastos registrados en este mes.</p></article><div :class="{ 'summary-cards': section === 'inicio' }"><article class="panel projection"><div class="panel-heading"><div><h3>Plan anual · {{ month.slice(0, 4) }}</h3><p>Cada mes se planifica por separado. Meses con plan: {{ plannedMonths }} de 12.</p></div><strong>{{ plannedMonths ? money(annualSavings) : 'Sin datos' }}</strong></div><p class="comparison-note">Reserva total de los meses con plan. Los meses sin datos se muestran vacíos y no se consideran cero.</p><svg v-if="plannedMonths" viewBox="0 0 580 210" role="img" :aria-label="'Comparación anual de ingresos y compromisos previstos para ' + plannedMonths + ' meses con plan'" class="projection-chart"><line x1="35" y1="180" x2="550" y2="180" stroke="#d8dfeb" /><line x1="35" y1="110" x2="550" y2="110" stroke="#edf0f5" /><line x1="35" y1="40" x2="550" y2="40" stroke="#edf0f5" /><g v-for="(point, i) in annual" :key="point.month"><template v-if="point.hasPlan"><rect :x="37 + i * 43" :y="180 - point.totals.income / annualMaximum * 140" width="14" :height="point.totals.income / annualMaximum * 140" rx="2" fill="#5266a9" /><rect :x="53 + i * 43" :y="180 - point.totals.target / annualMaximum * 140" width="14" :height="point.totals.target / annualMaximum * 140" rx="2" fill="#5b9b85" /></template><text :x="52 + i * 43" y="201" text-anchor="middle">{{ monthLabel(point.month).split(' ')[0] }}</text></g></svg><div v-if="plannedMonths" class="annual-legend"><span><i class="legend-income"></i>Ingresos previstos</span><span><i class="legend-target"></i>Gastos y reserva previstos</span></div><p v-else class="comparison-note">Todavía no hay meses planificados en este año.</p><q-expansion-item label="Ver detalle de los 12 meses" dense><div class="projection-table"><table><thead><tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Reserva</th><th>Balance libre</th><th>Reserva acumulada</th></tr></thead><tbody><tr v-for="point in annual" :key="point.month"><td>{{ monthLabel(point.month) }}</td><template v-if="point.hasPlan"><td>{{ money(point.totals.income) }}</td><td>{{ money(point.totals.expenses) }}</td><td>{{ money(point.totals.savings) }}</td><td>{{ money(point.totals.balance) }}</td><td>{{ money(point.cumulativeSavings) }}</td></template><td v-else colspan="5">Sin plan para este mes</td></tr></tbody></table></div><p class="comparison-note">El acumulado suma solo los meses que tienen plan; no es ahorro real.</p></q-expansion-item></article>
+      <article v-if="section === 'inicio' && !hasPlan" class="panel actual-categories"><div class="panel-heading"><div><h3>Gastos registrados por categoría</h3><p>Movimientos reales de {{ monthLabel(month) }}.</p></div><q-icon name="insert_chart_outlined" size="22px" /></div><div v-if="actualCategories.length" class="distribution"><div v-for="item in actualCategories" :key="item.label" class="bar-row"><div><span>{{ item.label }}</span><strong>{{ money(item.value) }}</strong></div><div class="bar-track"><div class="bar-fill actual-fill" :style="{ width: `${item.value / maxActualCategory * 100}%` }"></div></div></div></div><p v-else class="comparison-note">No hay gastos registrados en este mes.</p></article><div :class="{ 'summary-cards': section === 'inicio' }"><article class="panel projection"><div class="panel-heading"><div><h3>Plan anual · {{ month.slice(0, 4) }}</h3><p>Cada mes se planifica por separado. Meses con plan: {{ plannedMonths }} de 12.</p></div><strong>{{ plannedMonths ? money(annualSavings) : 'Sin datos' }}</strong></div><p class="comparison-note">Reserva total de los meses con plan. Los meses sin datos se muestran vacíos y no se consideran cero.</p><svg v-if="plannedMonths" viewBox="0 0 580 210" role="img" :aria-label="'Comparación anual de ingresos y compromisos previstos para ' + plannedMonths + ' meses con plan'" class="projection-chart"><line x1="35" y1="180" x2="550" y2="180" stroke="#d8dfeb" /><line x1="35" y1="110" x2="550" y2="110" stroke="#edf0f5" /><line x1="35" y1="40" x2="550" y2="40" stroke="#edf0f5" /><g v-for="(point, i) in annual" :key="point.month"><template v-if="point.hasPlan"><rect :x="37 + i * 43" :y="180 - point.totals.income / annualMaximum * 140" width="14" :height="point.totals.income / annualMaximum * 140" rx="2" fill="#0753a2" /><rect :x="53 + i * 43" :y="180 - point.totals.target / annualMaximum * 140" width="14" :height="point.totals.target / annualMaximum * 140" rx="2" fill="#5b9b85" /></template><text :x="52 + i * 43" y="201" text-anchor="middle">{{ monthLabel(point.month).split(' ')[0] }}</text></g></svg><div v-if="plannedMonths" class="annual-legend"><span><i class="legend-income"></i>Ingresos previstos</span><span><i class="legend-target"></i>Gastos y reserva previstos</span></div><p v-else class="comparison-note">Todavía no hay meses planificados en este año.</p><q-expansion-item label="Ver detalle de los 12 meses" dense><div class="projection-table"><table><thead><tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Reserva</th><th>Balance libre</th><th>Reserva acumulada</th></tr></thead><tbody><tr v-for="point in annual" :key="point.month"><td>{{ monthLabel(point.month) }}</td><template v-if="point.hasPlan"><td>{{ money(point.totals.income) }}</td><td>{{ money(point.totals.expenses) }}</td><td>{{ money(point.totals.savings) }}</td><td>{{ money(point.totals.balance) }}</td><td>{{ money(point.cumulativeSavings) }}</td></template><td v-else colspan="5">Sin plan para este mes</td></tr></tbody></table></div><p class="comparison-note">El acumulado suma solo los meses que tienen plan; no es ahorro real.</p></q-expansion-item></article>
       <article v-if="section === 'inicio' && hasPlan" class="panel actual-categories"><div class="panel-heading"><div><h3>Tu plan y lo registrado</h3><p>Comparación para {{ monthLabel(month) }}.</p></div><q-icon name="compare_arrows" size="22px" /></div><div class="comparison"><div><span>Ingresos previstos</span><strong>{{ money(summary.income) }}</strong></div><div><span>Ingresos registrados</span><strong>{{ money(actuals.income) }}</strong></div><div><span>Gastos previstos</span><strong>{{ money(summary.expenses) }}</strong></div><div><span>Gastos registrados</span><strong>{{ money(actuals.expense) }}</strong></div></div><p class="comparison-note">La reserva es un objetivo: no se suma a los gastos registrados.</p></article></div>
       <article v-if="section === 'presupuestos'" class="panel plan-details">
         <div class="panel-heading"><div><h3>Conceptos del plan</h3><p>Importes mensuales previstos para {{ monthLabel(month) }}. Los grupos sin conceptos se calculan como cero.</p></div></div>
@@ -202,6 +216,8 @@ onMounted(() => { void load(); void loadDebts() })
               <q-btn flat round dense icon="delete_outline" :aria-label="`Eliminar ${line.name}`" @click="deleteLine = line" />
             </div>
             <template v-if="group.value === 'debt'">
+              <div v-for="item in financingLines" :key="`financing-${item.id}`" class="detail-line"><span class="concept-label"><q-icon :name="categoryByKey.get(item.category_key)?.icon || 'credit_card'" size="18px" /><span>{{ item.name }}<small>Cuota estimada · Pagado {{ money(item.paidThisMonth) }}</small></span></span><strong class="detail-amount">{{ money(item.amount_cents) }}</strong></div>
+              <p v-if="financingLines.length" class="detail-empty">Cuotas estimadas automáticamente. Revisa y retira cualquier concepto manual que represente la misma cuota para evitar duplicarla.</p>
               <div v-for="debt in debtProjections" :key="`debt-${debt.id}`" class="detail-line">
                 <span class="concept-label"><span>{{ debt.creditor }}<small>Abonado {{ money(debt.paidThisMonth) }} · Pendiente {{ money(debt.projected) }}</small></span></span>
                 <strong class="detail-amount">{{ money(debt.planned) }}</strong>
@@ -209,7 +225,7 @@ onMounted(() => { void load(); void loadDebts() })
               </div>
               <p v-if="month !== currentMonth()" class="detail-empty">Las cuotas vinculadas se muestran en el mes actual.</p>
             </template>
-            <p v-if="!group.lines.length && (group.value !== 'debt' || !debtProjections.length)" class="detail-empty">Sin conceptos</p>
+            <p v-if="!group.lines.length && (group.value !== 'debt' || (!debtProjections.length && !financingLines.length))" class="detail-empty">Sin conceptos</p>
           </section>
         </div>
       </article>
@@ -265,7 +281,7 @@ onMounted(() => { void load(); void loadDebts() })
 
 <style scoped>
 .concept-label { display: flex; gap: 7px; align-items: center; min-width: 0; overflow-wrap: anywhere }
-.concept-label .q-icon { color: #5266a9 }
+.concept-label .q-icon { color: #0753a2 }
 .concept-label small { display: block; color: #637187; font-size: 11px }
 .plan-form { grid-template-columns: minmax(0, 1fr) }
 @media (max-width: 480px) {
@@ -277,5 +293,5 @@ onMounted(() => { void load(); void loadDebts() })
 </style>
 
 <style scoped>
-.first-stats{margin-bottom:18px}.summary-heading{align-items:center}.summary-heading h2{margin:0}@media(max-width:650px){.summary-heading{flex-direction:row;align-items:center}.summary-heading .plan-actions{width:auto}}.summary-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.summary-cards>article{min-width:0}@media(max-width:900px){.summary-cards{grid-template-columns:1fr}}.plan-insights,.actual-categories{margin-top:15px}.actual-fill{background:#5266a9}.adult-input{max-width:340px;margin-top:18px}.actual-empty{grid-template-columns:repeat(3,1fr)}.detail-amount{text-align:right;white-space:nowrap}.annual-legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:#657488}.annual-legend span{display:flex;align-items:center;gap:6px}.annual-legend i{width:9px;height:9px;border-radius:2px}.legend-income{background:#5266a9}.legend-target{background:#5b9b85}@media(max-width:650px){.actual-empty{grid-template-columns:1fr}}
+.first-stats{margin-bottom:18px}.summary-heading{align-items:center}.summary-heading h2{margin:0}@media(max-width:650px){.summary-heading{flex-direction:row;align-items:center}.summary-heading .plan-actions{width:auto}}.summary-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.summary-cards>article{min-width:0}@media(max-width:900px){.summary-cards{grid-template-columns:1fr}}.plan-insights,.actual-categories{margin-top:15px}.actual-fill{background:#0753a2}.adult-input{max-width:340px;margin-top:18px}.actual-empty{grid-template-columns:repeat(3,1fr)}.detail-amount{text-align:right;white-space:nowrap}.annual-legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:#657488}.annual-legend span{display:flex;align-items:center;gap:6px}.annual-legend i{width:9px;height:9px;border-radius:2px}.legend-income{background:#0753a2}.legend-target{background:#5b9b85}@media(max-width:650px){.actual-empty{grid-template-columns:1fr}}
 </style>

@@ -1,5 +1,5 @@
-use crate::http::handlers::{catalog, debts, houses, loans};
-use crate::models::{Category, Debt, DebtPayment, House, Loan, LoanPayment, Transaction, User};
+use crate::http::handlers::{catalog, debts, financings, houses, loans};
+use crate::models::{Category, Debt, DebtPayment, FinancingPayment, House, Loan, LoanPayment, Transaction, User};
 use laravel::auth::Authenticated;
 use laravel::db;
 use laravel::model::{create, update};
@@ -20,6 +20,9 @@ struct LoanLink {
     transaction_id: u64,
     loan_id: u64,
 }
+
+#[derive(db::FromRow)]
+struct FinancingLink { transaction_id: u64, financing_id: u64 }
 
 #[laravel::input]
 pub struct TransactionInput {
@@ -77,6 +80,9 @@ pub async fn index(auth: Authenticated<User>, house: House) -> laravel::Result<J
         .into_iter()
         .map(|link| (link.transaction_id, link.loan_id))
         .collect();
+    let financing_links = db::query!("SELECT p.transaction_id, p.financing_id FROM financing_payments p JOIN financings f ON f.id = p.financing_id WHERE f.house_id = {house_id}")
+        .select_as::<FinancingLink>().await?;
+    let financing_ids: HashMap<_, _> = financing_links.into_iter().map(|link| (link.transaction_id, link.financing_id)).collect();
     let items: Vec<_> = transactions
         .iter()
         .map(|transaction| match links.get(&transaction.id) {
@@ -88,7 +94,10 @@ pub async fn index(auth: Authenticated<User>, house: House) -> laravel::Result<J
             Some(link) => debts::linked_transaction(transaction, link.parent_id),
             None => match loan_ids.get(&transaction.id) {
                 Some(id) => loans::linked_transaction(transaction, *id),
-                None => json!(transaction),
+                None => match financing_ids.get(&transaction.id) {
+                    Some(id) => financings::linked_transaction(transaction, *id),
+                    None => json!(transaction),
+                },
             },
         })
         .collect();
@@ -149,6 +158,9 @@ async fn authorized_transaction(user: &User, request: &Request) -> laravel::Resu
         .first()
         .await?
         .or_abort(404)?;
+    if FinancingPayment::query().filter(FinancingPayment::transaction_id.eq(id)).exists().await? {
+        laravel::validation::invalid!(transaction => "Gestiona este pago desde Financiamientos.");
+    }
     if Debt::query().filter(Debt::transaction_id.eq(id)).exists().await?
         || DebtPayment::query()
             .filter(DebtPayment::transaction_id.eq(id))

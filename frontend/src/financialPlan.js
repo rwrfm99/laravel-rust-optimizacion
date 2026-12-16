@@ -34,6 +34,32 @@ export function monthlyActuals(transactions, month) {
   return totals
 }
 
+// Los pagos pasados reducen el saldo; las cuotas futuras son estimaciones, no pagos.
+export function financingPlan(financings, month, todayMonth, currency) {
+  const toIndex = value => Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7)) - 1
+  const target = toIndex(month), now = toIndex(todayMonth)
+  return financings.flatMap(item => {
+    const start = toIndex((item.first_payment_on || item.occurred_on).slice(0, 7))
+    if (item.currency !== currency || !item.monthly_payment_cents || target < start) return []
+    const actualByMonth = new Map()
+    for (const payment of item.payments || []) {
+      const index = toIndex(payment.paid_on.slice(0, 7))
+      actualByMonth.set(index, (actualByMonth.get(index) || 0) + payment.amount_cents)
+    }
+    let remaining = item.amount_cents
+    // Los anticipos anteriores al inicio también reducen la deuda.
+    for (const [index, paid] of actualByMonth) if (index < start) remaining -= paid
+    let planned = 0, paidThisMonth = 0
+    for (let index = start; index <= target && remaining > 0; index++) {
+      const paid = actualByMonth.get(index) || 0
+      const amount = Math.min(item.monthly_payment_cents, remaining)
+      if (index === target) { planned = amount; paidThisMonth = paid; break }
+      remaining -= index < now ? paid : Math.max(paid, amount)
+    }
+    return planned > 0 ? [{ id: item.id, description: item.description, category_key: item.category_key, amount_cents: planned, paidThisMonth }] : []
+  })
+}
+
 export function annualPlan(lines, year) {
   let cumulativeSavings = 0
   return Array.from({ length: 12 }, (_, index) => {

@@ -1,5 +1,6 @@
 mod debt;
 mod finance;
+mod financing;
 mod loan;
 mod nomenclator;
 mod plan_line;
@@ -8,6 +9,7 @@ mod user;
 
 pub use debt::{Debt, DebtPayment};
 pub use finance::{Budget, House, HouseMembership, Transaction};
+pub use financing::{Financing, FinancingPayment};
 pub use loan::{Loan, LoanPayment};
 pub use nomenclator::{Category, Country, Element};
 pub use plan_line::PlanLine;

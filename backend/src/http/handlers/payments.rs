@@ -56,6 +56,7 @@ pub async fn lock_transaction(house_id: u64, id: u64, kind: &str) -> laravel::Re
     let links = db::query!(
         "SELECT (SELECT COUNT(*) FROM loan_payments WHERE transaction_id = {id})
               + (SELECT COUNT(*) FROM debt_payments WHERE transaction_id = {id})
+              + (SELECT COUNT(*) FROM financing_payments WHERE transaction_id = {id})
               + (SELECT COUNT(*) FROM loans WHERE transaction_id = {id})
               + (SELECT COUNT(*) FROM debts WHERE transaction_id = {id})"
     )
