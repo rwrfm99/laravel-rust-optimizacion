@@ -1,8 +1,8 @@
 use crate::http::guards::BankingDeviceTokens;
 use crate::http::handlers::{
     banking_balances, banking_devices, banking_event_reviews, banking_sms_events, budgets, catalog, categories,
-    countries, currencies, debt_payments, debts, elements, house_memberships, houses, loan_payments, loans,
-    plan_lines, roles, sessions, transactions, users, financings, financing_payments, currency_settings,
+    countries, currencies, currency_settings, debt_payments, debts, elements, financing_payments, financings,
+    house_memberships, houses, loan_payments, loans, plan_lines, roles, sessions, transactions, users,
 };
 use laravel::auth::Authenticate;
 use laravel::http::middleware::{PreventRequestForgery, Throttle};
@@ -51,7 +51,10 @@ pub fn routes(route: &mut Router) {
         route.get("/api/houses/{house}/transactions", transactions::index);
         route.put("/api/houses/{house}/currency-settings", currency_settings::update);
         route.get("/api/houses/{house}/exchange-rates", currency_settings::index);
-        route.get("/api/houses/{house}/exchange-rate-suggestions/{currency}", currency_settings::suggestion);
+        route.get(
+            "/api/houses/{house}/exchange-rate-suggestions/{currency}",
+            currency_settings::suggestion,
+        );
         route.post("/api/houses/{house}/exchange-rates", currency_settings::store);
         route.post("/api/houses/{house}/transactions", transactions::store);
         route.put("/api/houses/{house}/transactions/{transaction}", transactions::update);
@@ -60,9 +63,18 @@ pub fn routes(route: &mut Router) {
         route.post("/api/houses/{house}/financings", financings::store);
         route.put("/api/houses/{house}/financings/{financing}", financings::update);
         route.delete("/api/houses/{house}/financings/{financing}", financings::destroy);
-        route.post("/api/houses/{house}/financings/{financing}/payments", financing_payments::store);
-        route.put("/api/houses/{house}/financings/{financing}/payments/{payment}", financing_payments::update);
-        route.delete("/api/houses/{house}/financings/{financing}/payments/{payment}", financing_payments::destroy);
+        route.post(
+            "/api/houses/{house}/financings/{financing}/payments",
+            financing_payments::store,
+        );
+        route.put(
+            "/api/houses/{house}/financings/{financing}/payments/{payment}",
+            financing_payments::update,
+        );
+        route.delete(
+            "/api/houses/{house}/financings/{financing}/payments/{payment}",
+            financing_payments::destroy,
+        );
         route.get("/api/houses/{house}/loans", loans::index);
         route.post("/api/houses/{house}/loans", loans::store);
         route.put("/api/houses/{house}/loans/{loan}", loans::update);

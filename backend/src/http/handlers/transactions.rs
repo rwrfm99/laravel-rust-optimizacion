@@ -1,5 +1,7 @@
 use crate::http::handlers::{catalog, currency_settings, houses};
-use crate::models::{Category, Debt, DebtPayment, FinancingPayment, House, Loan, LoanPayment, Transaction, TransactionEquivalent, User};
+use crate::models::{
+    Category, Debt, DebtPayment, FinancingPayment, House, Loan, LoanPayment, Transaction, TransactionEquivalent, User,
+};
 use laravel::auth::Authenticated;
 use laravel::db;
 use laravel::model::{create, update};
@@ -22,7 +24,10 @@ struct LoanLink {
 }
 
 #[derive(db::FromRow)]
-struct FinancingLink { transaction_id: u64, financing_id: u64 }
+struct FinancingLink {
+    transaction_id: u64,
+    financing_id: u64,
+}
 
 #[laravel::input]
 pub struct TransactionInput {
@@ -85,13 +90,20 @@ pub async fn index(auth: Authenticated<User>, house: House) -> laravel::Result<J
         .collect();
     let financing_links = db::query!("SELECT p.transaction_id, p.financing_id FROM financing_payments p JOIN financings f ON f.id = p.financing_id WHERE f.house_id = {house_id}")
         .select_as::<FinancingLink>().await?;
-    let financing_ids: HashMap<_, _> = financing_links.into_iter().map(|link| (link.transaction_id, link.financing_id)).collect();
+    let financing_ids: HashMap<_, _> = financing_links
+        .into_iter()
+        .map(|link| (link.transaction_id, link.financing_id))
+        .collect();
     let mut items = Vec::with_capacity(transactions.len());
     for transaction in &transactions {
         let mut item = currency_settings::movement_json(transaction, &house).await?;
-        if let Some(link) = links.get(&transaction.id) { item[if link.is_loan { "loan_id" } else { "debt_id" }] = json!(link.parent_id); }
-        else if let Some(id) = loan_ids.get(&transaction.id) { item["loan_id"] = json!(id); }
-        else if let Some(id) = financing_ids.get(&transaction.id) { item["financing_id"] = json!(id); }
+        if let Some(link) = links.get(&transaction.id) {
+            item[if link.is_loan { "loan_id" } else { "debt_id" }] = json!(link.parent_id);
+        } else if let Some(id) = loan_ids.get(&transaction.id) {
+            item["loan_id"] = json!(id);
+        } else if let Some(id) = financing_ids.get(&transaction.id) {
+            item["financing_id"] = json!(id);
+        }
         items.push(item);
     }
     Ok(Json(json!({ "transactions": items })))
@@ -106,26 +118,29 @@ pub async fn store(
     let category = validate(&form).await?;
     let currency = form.currency.as_deref().unwrap_or(&house.currency).to_ascii_uppercase();
     db::transaction(async |_| {
-    let house = currency_settings::lock_house(house.id).await?;
-    let quote = currency_settings::quote(&house, &currency, form.amount_cents, &form.occurred_on, true).await?;
-    let transaction = create!(Transaction {
-        house_id: house.id,
-        user_id: auth.id,
-        kind: &form.kind,
-        description: &form.description,
-        category: &category,
-        element_key: form.element_key.as_deref(),
-        amount_cents: quote.base_amount,
-        original_currency: Some(quote.original_currency.as_str()),
-        original_amount_cents: Some(quote.original_amount),
-        exchange_rate_scaled: Some(quote.rate),
-        exchange_rate_on: Some(quote.rate_on.as_str()),
-        occurred_on: &form.occurred_on
+        let house = currency_settings::lock_house(house.id).await?;
+        let quote = currency_settings::quote(&house, &currency, form.amount_cents, &form.occurred_on, true).await?;
+        let transaction = create!(Transaction {
+            house_id: house.id,
+            user_id: auth.id,
+            kind: &form.kind,
+            description: &form.description,
+            category: &category,
+            element_key: form.element_key.as_deref(),
+            amount_cents: quote.base_amount,
+            original_currency: Some(quote.original_currency.as_str()),
+            original_amount_cents: Some(quote.original_amount),
+            exchange_rate_scaled: Some(quote.rate),
+            exchange_rate_on: Some(quote.rate_on.as_str()),
+            occurred_on: &form.occurred_on
+        })
+        .await?;
+        currency_settings::save_equivalents(&transaction, &quote).await?;
+        Ok(Json(
+            json!({ "transaction": currency_settings::movement_json(&transaction, &house).await? }),
+        ))
     })
-    .await?;
-    currency_settings::save_equivalents(&transaction, &quote).await?;
-    Ok(Json(json!({ "transaction": currency_settings::movement_json(&transaction, &house).await? })))
-    }).await
+    .await
 }
 
 pub async fn update(auth: Authenticated<User>, form: ValidRequest<TransactionInput>) -> laravel::Result<Json<Value>> {
@@ -185,7 +200,11 @@ async fn authorized_transaction(user: &User, request: &Request) -> laravel::Resu
         .first()
         .await?
         .or_abort(404)?;
-    if FinancingPayment::query().filter(FinancingPayment::transaction_id.eq(id)).exists().await? {
+    if FinancingPayment::query()
+        .filter(FinancingPayment::transaction_id.eq(id))
+        .exists()
+        .await?
+    {
         laravel::validation::invalid!(transaction => "Gestiona este pago desde Financiamientos.");
     }
     if Debt::query().filter(Debt::transaction_id.eq(id)).exists().await?

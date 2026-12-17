@@ -220,7 +220,10 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
             })
             .await?;
         }
-        update!(device { last_seen_at: laravel::now() }).await?;
+        update!(device {
+            last_seen_at: laravel::now()
+        })
+        .await?;
         Ok(Json(json!({ "event_id": event.event_id, "status": status })).with_status(StatusCode::ACCEPTED))
     })
     .await

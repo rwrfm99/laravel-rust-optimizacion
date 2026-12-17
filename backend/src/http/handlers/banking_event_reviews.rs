@@ -61,8 +61,12 @@ pub async fn confirm(
     db::transaction(async |_| {
         let event_id = event.id;
         let mut event = db::query!("SELECT * FROM banking_sms_events WHERE id = {event_id} FOR UPDATE")
-            .select_one_as::<BankingSmsEvent>().await?.or_abort(404)?;
-        if event.status != "pending_review" { invalid!(event => "Este evento ya fue revisado."); }
+            .select_one_as::<BankingSmsEvent>()
+            .await?
+            .or_abort(404)?;
+        if event.status != "pending_review" {
+            invalid!(event => "Este evento ya fue revisado.");
+        }
         let house = currency_settings::lock_house(house.id).await?;
         let quote = currency_settings::quote(&house, &event.currency, amount_cents, &occurred_on, true).await?;
         let transaction = create!(Transaction {
@@ -108,19 +112,24 @@ pub async fn dismiss(
         invalid!(event => "Este evento ya fue revisado.");
     }
     db::transaction(async |_| {
-    let event_id = event.id;
-    let mut event = db::query!("SELECT * FROM banking_sms_events WHERE id = {event_id} FOR UPDATE")
-        .select_one_as::<BankingSmsEvent>().await?.or_abort(404)?;
-    if event.status != "pending_review" { invalid!(event => "Este evento ya fue revisado."); }
-    update!(event {
-        status: "rejected",
-        reviewed_by: Some(auth.id),
-        reviewed_at: laravel::now(),
-        review_note: form.note.as_deref().map(str::trim).filter(|value| !value.is_empty())
+        let event_id = event.id;
+        let mut event = db::query!("SELECT * FROM banking_sms_events WHERE id = {event_id} FOR UPDATE")
+            .select_one_as::<BankingSmsEvent>()
+            .await?
+            .or_abort(404)?;
+        if event.status != "pending_review" {
+            invalid!(event => "Este evento ya fue revisado.");
+        }
+        update!(event {
+            status: "rejected",
+            reviewed_by: Some(auth.id),
+            reviewed_at: laravel::now(),
+            review_note: form.note.as_deref().map(str::trim).filter(|value| !value.is_empty())
+        })
+        .await?;
+        Ok(Json(json!({ "event": json!(event) })))
     })
-    .await?;
-    Ok(Json(json!({ "event": json!(event) })))
-    }).await
+    .await
 }
 
 async fn authorized_device(auth: &User, event: &BankingSmsEvent) -> laravel::Result<BankingDevice> {

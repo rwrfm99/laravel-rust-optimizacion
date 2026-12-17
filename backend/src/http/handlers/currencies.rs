@@ -39,7 +39,11 @@ pub async fn store(auth: Authenticated<User>, Valid(form): Valid<NewCurrency>) -
     if Currency::query().filter(Currency::code.eq(&code)).exists().await? {
         laravel::validation::invalid!(code => "La moneda ya existe.");
     }
-    let currency = create!(Currency { code: &code, name: name }).await?;
+    let currency = create!(Currency {
+        code: &code,
+        name: name
+    })
+    .await?;
     Ok(Json(json!({ "currency": currency })))
 }
 

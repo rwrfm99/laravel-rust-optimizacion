@@ -100,7 +100,13 @@ async fn nomenclators_are_persisted_and_writable_only_by_administrators(app: App
 
 #[laravel::test]
 async fn currency_nomenclator_is_seeded_and_writable_only_by_administrators(app: Application) -> laravel::Result<()> {
-    let admin = create!(User { name: "Admin", email: "currency-admin@example.com", password: "password", role: "admin" }).await?;
+    let admin = create!(User {
+        name: "Admin",
+        email: "currency-admin@example.com",
+        password: "password",
+        role: "admin"
+    })
+    .await?;
     let member = User::factory().create().await?;
     app.get("/api/currencies")
         .header("Accept", "application/json")

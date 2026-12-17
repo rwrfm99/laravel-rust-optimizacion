@@ -10,7 +10,9 @@ mod user;
 
 pub use banking::{BANKING_SMS_WRITE, BankingBalanceSnapshot, BankingDevice, BankingSmsEvent};
 pub use debt::{Debt, DebtPayment};
-pub use finance::{Budget, House, HouseMembership, Transaction, HouseCurrency, HouseExchangeRate, TransactionEquivalent};
+pub use finance::{
+    Budget, House, HouseCurrency, HouseExchangeRate, HouseMembership, Transaction, TransactionEquivalent,
+};
 pub use financing::{Financing, FinancingPayment};
 pub use loan::{Loan, LoanPayment};
 pub use nomenclator::{Category, Country, Currency, Element};

@@ -16,7 +16,9 @@ pub struct PaymentInput {
     notes: Option<String>,
 }
 impl ValidatesRequest for PaymentInput {
-    async fn authorize(request: &Request) -> laravel::Result<bool> { houses::authorize_request(request).await }
+    async fn authorize(request: &Request) -> laravel::Result<bool> {
+        houses::authorize_request(request).await
+    }
 }
 
 pub async fn store(auth: Authenticated<User>, form: ValidRequest<PaymentInput>) -> laravel::Result<Json<Value>> {
@@ -58,11 +60,18 @@ pub async fn destroy(auth: Authenticated<User>, request: Request) -> laravel::Re
     db::transaction(async |_| {
         let financing = financings::lock(&auth, &request).await?;
         let id = payments::payment_id(&request)?;
-        let payment = FinancingPayment::query().filter(FinancingPayment::financing_id.eq(financing.id) & FinancingPayment::id.eq(id)).first().await?.or_abort(404)?;
-        let movement = payments::lock_transaction(financing.house_id, payment.transaction_id, "expense").await?.or_abort(404)?;
+        let payment = FinancingPayment::query()
+            .filter(FinancingPayment::financing_id.eq(financing.id) & FinancingPayment::id.eq(id))
+            .first()
+            .await?
+            .or_abort(404)?;
+        let movement = payments::lock_transaction(financing.house_id, payment.transaction_id, "expense")
+            .await?
+            .or_abort(404)?;
         let transaction_id = payment.transaction_id;
         payment.delete().await?;
         movement.delete().await?;
         Ok(Json(json!({ "deleted": true, "transaction_id": transaction_id })))
-    }).await
+    })
+    .await
 }

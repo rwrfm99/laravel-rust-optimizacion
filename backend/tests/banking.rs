@@ -1,8 +1,8 @@
 use app::models::{BankingBalanceSnapshot, BankingDevice, BankingSmsEvent, Category, House, Transaction, User};
 use laravel::model::create;
-use laravel::testing::prelude::*;
 use laravel::testing::TestResponse;
-use serde_json::{json, Value};
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
 
 const RECEIVED_AT: &str = "2026-12-17T09:00:00-05:00";
 
@@ -72,7 +72,11 @@ async fn linking_requires_house_access_and_never_exposes_the_token_hash(app: App
         role: "usuario"
     })
     .await?;
-    let house = create!(House { name: "Casa Ajena", currency: "CUP" }).await?;
+    let house = create!(House {
+        name: "Casa Ajena",
+        currency: "CUP"
+    })
+    .await?;
     app.post("/api/banking/devices")
         .acting_as(&stranger)
         .json(json!({ "name": "Teléfono", "house_id": house.id }))
@@ -80,7 +84,9 @@ async fn linking_requires_house_access_and_never_exposes_the_token_hash(app: App
         .assert_not_found();
 
     let (user, _house, token) = linked_device(&app).await?;
-    let device = BankingDevice::first_where(BankingDevice::user_id.eq(user.id)).await?.or_abort(500)?;
+    let device = BankingDevice::first_where(BankingDevice::user_id.eq(user.id))
+        .await?
+        .or_abort(500)?;
     assert_ne!(device.token_hash, token);
     let list = app.get("/api/banking/devices").acting_as(&user).await;
     list.assert_ok();
@@ -101,9 +107,13 @@ async fn ingestion_requires_a_live_device_token(app: Application) -> laravel::Re
         .json(event("32a13636-53ef-49d0-878f-c36cd4d9626b", json!({})))
         .await
         .assert_unauthorized();
-    ingest(&app, "token-falso", event("32a13636-53ef-49d0-878f-c36cd4d9626b", json!({})))
-        .await
-        .assert_unauthorized();
+    ingest(
+        &app,
+        "token-falso",
+        event("32a13636-53ef-49d0-878f-c36cd4d9626b", json!({})),
+    )
+    .await
+    .assert_unauthorized();
 
     app.post("/api/banking/sms/events")
         .header("Authorization", format!("Bearer {token}"))
@@ -111,7 +121,9 @@ async fn ingestion_requires_a_live_device_token(app: Application) -> laravel::Re
         .await
         .assert_accepted()
         .assert_json(json!({ "status": "pending_review" }));
-    let device = BankingDevice::first_where(BankingDevice::user_id.eq(_user.id)).await?.or_abort(500)?;
+    let device = BankingDevice::first_where(BankingDevice::user_id.eq(_user.id))
+        .await?
+        .or_abort(500)?;
     assert!(device.is_active());
     assert!(device.last_seen_at.is_some());
 
@@ -127,7 +139,9 @@ async fn ingestion_requires_a_live_device_token(app: Application) -> laravel::Re
 #[laravel::test]
 async fn revoked_devices_stop_ingesting(app: Application) -> laravel::Result<()> {
     let (user, _house, token) = linked_device(&app).await?;
-    let device = BankingDevice::first_where(BankingDevice::user_id.eq(user.id)).await?.or_abort(500)?;
+    let device = BankingDevice::first_where(BankingDevice::user_id.eq(user.id))
+        .await?
+        .or_abort(500)?;
     app.delete(format!("/api/banking/devices/{}", device.id))
         .acting_as(&user)
         .await
@@ -159,7 +173,9 @@ async fn valid_events_wait_for_review_and_never_book_themselves(app: Application
     assert_eq!(BankingSmsEvent::query().count().await?, 1);
     assert_eq!(Transaction::query().count().await?, 0);
     assert_eq!(BankingBalanceSnapshot::query().count().await?, 0);
-    let device = BankingDevice::first_where(BankingDevice::house_id.eq(house.id)).await?.or_abort(500)?;
+    let device = BankingDevice::first_where(BankingDevice::house_id.eq(house.id))
+        .await?
+        .or_abort(500)?;
     assert!(device.last_seen_at.is_some());
 
     let list = app.get("/api/banking/sms/events").acting_as(&user).await;
@@ -178,7 +194,10 @@ async fn repeated_events_are_idempotent_but_reused_ids_are_rejected(app: Applica
     let (_user, _house, token) = linked_device(&app).await?;
     let body = event("32a13636-53ef-49d0-878f-c36cd4d9626b", json!({}));
     ingest(&app, &token, body.clone()).await.assert_accepted();
-    ingest(&app, &token, body).await.assert_ok().assert_json(json!({ "status": "duplicate" }));
+    ingest(&app, &token, body)
+        .await
+        .assert_ok()
+        .assert_json(json!({ "status": "duplicate" }));
     assert_eq!(BankingSmsEvent::query().count().await?, 1);
 
     ingest(
@@ -202,7 +221,10 @@ async fn similar_operations_are_flagged_for_review_without_merging(app: Applicat
         .await
         .assert_accepted();
     assert_eq!(BankingSmsEvent::query().count().await?, 2);
-    let events = BankingSmsEvent::query().order_by(BankingSmsEvent::id.asc()).get().await?;
+    let events = BankingSmsEvent::query()
+        .order_by(BankingSmsEvent::id.asc())
+        .get()
+        .await?;
     let first = &events[0];
     let second = &events[1];
     assert_eq!(first.review_note, None);
@@ -230,7 +252,11 @@ async fn balance_snapshots_keep_the_most_recent_informed_balance(app: Applicatio
     ingest(
         &app,
         &token,
-        snapshot("12a13636-53ef-49d0-878f-c36cd4d9626b", "28500.00", "2026-12-17T09:00:00-05:00"),
+        snapshot(
+            "12a13636-53ef-49d0-878f-c36cd4d9626b",
+            "28500.00",
+            "2026-12-17T09:00:00-05:00",
+        ),
     )
     .await
     .assert_accepted()
@@ -238,14 +264,22 @@ async fn balance_snapshots_keep_the_most_recent_informed_balance(app: Applicatio
     ingest(
         &app,
         &token,
-        snapshot("13a13636-53ef-49d0-878f-c36cd4d9626b", "30000.00", "2026-12-17T10:00:00-05:00"),
+        snapshot(
+            "13a13636-53ef-49d0-878f-c36cd4d9626b",
+            "30000.00",
+            "2026-12-17T10:00:00-05:00",
+        ),
     )
     .await
     .assert_accepted();
     ingest(
         &app,
         &token,
-        snapshot("14a13636-53ef-49d0-878f-c36cd4d9626b", "10000.00", "2026-12-17T08:00:00-05:00"),
+        snapshot(
+            "14a13636-53ef-49d0-878f-c36cd4d9626b",
+            "10000.00",
+            "2026-12-17T08:00:00-05:00",
+        ),
     )
     .await
     .assert_accepted();
@@ -267,16 +301,34 @@ async fn balance_snapshots_keep_the_most_recent_informed_balance(app: Applicatio
 async fn unknown_currencies_templates_operations_and_amounts_are_rejected(app: Application) -> laravel::Result<()> {
     let (_user, _house, token) = linked_device(&app).await?;
     let id = "32a13636-53ef-49d0-878f-c36cd4d9626b";
-    ingest(&app, &token, event(id, json!({ "currency": "XYZ" }))).await.assert_unprocessable();
-    ingest(&app, &token, event(id, json!({ "template_version": "real-1" }))).await.assert_unprocessable();
-    ingest(&app, &token, event(id, json!({ "operation": "otp_code" }))).await.assert_unprocessable();
-    ingest(&app, &token, event(id, json!({ "provider": "OTROBANCO" }))).await.assert_unprocessable();
-    ingest(&app, &token, event(id, json!({ "amount": "abc" }))).await.assert_unprocessable();
-    ingest(&app, &token, event(id, json!({ "amount": "5000.005" }))).await.assert_unprocessable();
-    ingest(&app, &token, event(id, json!({ "operation": "balance_snapshot", "amount": "10.00" })))
+    ingest(&app, &token, event(id, json!({ "currency": "XYZ" })))
         .await
         .assert_unprocessable();
-    ingest(&app, &token, event(id, json!({ "card_last4": "45821" }))).await.assert_unprocessable();
+    ingest(&app, &token, event(id, json!({ "template_version": "real-1" })))
+        .await
+        .assert_unprocessable();
+    ingest(&app, &token, event(id, json!({ "operation": "otp_code" })))
+        .await
+        .assert_unprocessable();
+    ingest(&app, &token, event(id, json!({ "provider": "OTROBANCO" })))
+        .await
+        .assert_unprocessable();
+    ingest(&app, &token, event(id, json!({ "amount": "abc" })))
+        .await
+        .assert_unprocessable();
+    ingest(&app, &token, event(id, json!({ "amount": "5000.005" })))
+        .await
+        .assert_unprocessable();
+    ingest(
+        &app,
+        &token,
+        event(id, json!({ "operation": "balance_snapshot", "amount": "10.00" })),
+    )
+    .await
+    .assert_unprocessable();
+    ingest(&app, &token, event(id, json!({ "card_last4": "45821" })))
+        .await
+        .assert_unprocessable();
     ingest(
         &app,
         &token,
@@ -322,7 +374,13 @@ async fn confirming_an_event_books_one_transaction_in_the_device_house(app: Appl
             "transaction": { "kind": "expense", "amount_cents": 150000, "occurred_on": "2026-12-17", "house_id": house.id }
         }));
 
-    assert_eq!(Transaction::query().filter(Transaction::house_id.eq(house.id)).count().await?, 1);
+    assert_eq!(
+        Transaction::query()
+            .filter(Transaction::house_id.eq(house.id))
+            .count()
+            .await?,
+        1
+    );
     let transaction = Transaction::query().first().await?.or_abort(500)?;
     assert_eq!(transaction.description, "Pago de servicio o compra · BANDEC (CUP)");
     assert_eq!(transaction.user_id, user.id);
@@ -342,13 +400,9 @@ async fn confirming_an_event_books_one_transaction_in_the_device_house(app: Appl
 #[laravel::test]
 async fn dismissing_an_event_keeps_the_audit_trail(app: Application) -> laravel::Result<()> {
     let (user, _house, token) = linked_device(&app).await?;
-    ingest(
-        &app,
-        &token,
-        event("32a13636-53ef-49d0-878f-c36cd4d9626b", json!({})),
-    )
-    .await
-    .assert_accepted();
+    ingest(&app, &token, event("32a13636-53ef-49d0-878f-c36cd4d9626b", json!({})))
+        .await
+        .assert_accepted();
     let event_row = BankingSmsEvent::query().first().await?.or_abort(500)?;
 
     app.post(format!("/api/banking/sms/events/{}/dismiss", event_row.id))
@@ -358,7 +412,10 @@ async fn dismissing_an_event_keeps_the_audit_trail(app: Application) -> laravel:
         .assert_ok();
     let event_row = BankingSmsEvent::find_or_fail(event_row.id).await?;
     assert_eq!(event_row.status, "rejected");
-    assert_eq!(event_row.review_note.as_deref(), Some("Operación ya registrada manualmente"));
+    assert_eq!(
+        event_row.review_note.as_deref(),
+        Some("Operación ya registrada manualmente")
+    );
     assert_eq!(event_row.reviewed_by, Some(user.id));
 
     app.post(format!("/api/banking/sms/events/{}/confirm", event_row.id))
@@ -373,13 +430,9 @@ async fn dismissing_an_event_keeps_the_audit_trail(app: Application) -> laravel:
 #[laravel::test]
 async fn devices_events_and_balances_stay_scoped_to_the_owner(app: Application) -> laravel::Result<()> {
     let (_user, _house, token) = linked_device(&app).await?;
-    ingest(
-        &app,
-        &token,
-        event("32a13636-53ef-49d0-878f-c36cd4d9626b", json!({})),
-    )
-    .await
-    .assert_accepted();
+    ingest(&app, &token, event("32a13636-53ef-49d0-878f-c36cd4d9626b", json!({})))
+        .await
+        .assert_accepted();
     let event_row = BankingSmsEvent::query().first().await?.or_abort(500)?;
 
     let stranger = create!(User {
@@ -389,9 +442,21 @@ async fn devices_events_and_balances_stay_scoped_to_the_owner(app: Application) 
         role: "admin"
     })
     .await?;
-    app.get("/api/banking/devices").acting_as(&stranger).await.assert_ok().assert_json(json!({ "devices": [] }));
-    app.get("/api/banking/sms/events").acting_as(&stranger).await.assert_ok().assert_json(json!({ "events": [] }));
-    app.get("/api/banking/sms/balances").acting_as(&stranger).await.assert_ok().assert_json(json!({ "balances": [] }));
+    app.get("/api/banking/devices")
+        .acting_as(&stranger)
+        .await
+        .assert_ok()
+        .assert_json(json!({ "devices": [] }));
+    app.get("/api/banking/sms/events")
+        .acting_as(&stranger)
+        .await
+        .assert_ok()
+        .assert_json(json!({ "events": [] }));
+    app.get("/api/banking/sms/balances")
+        .acting_as(&stranger)
+        .await
+        .assert_ok()
+        .assert_json(json!({ "balances": [] }));
     app.post(format!("/api/banking/sms/events/{}/confirm", event_row.id))
         .acting_as(&stranger)
         .json(json!({ "kind": "income", "category": "Servicios del hogar" }))

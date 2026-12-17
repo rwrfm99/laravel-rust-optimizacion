@@ -1,10 +1,10 @@
+use super::currency_settings;
 use crate::models::{Country, House, HouseMembership, User, UserPolicy};
 use laravel::auth::Authenticated;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 use serde_json::{Value, json};
-use super::currency_settings;
 
 #[laravel::input]
 #[validate(authorize(UserPolicy::administer))]
@@ -43,17 +43,30 @@ pub async fn index(auth: Authenticated<User>) -> laravel::Result<Json<Value>> {
             .await?
     };
     let mut items = Vec::with_capacity(houses.len());
-    for house in houses { items.push(currency_settings::house_json(&house).await?); }
+    for house in houses {
+        items.push(currency_settings::house_json(&house).await?);
+    }
     Ok(Json(json!({ "houses": items })))
 }
 
 pub async fn store(auth: Authenticated<User>, Valid(form): Valid<NewHouse>) -> laravel::Result<Json<Value>> {
     auth.authorize(UserPolicy::administer, ()).await?;
-    let country_code = form.country_code.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_ascii_uppercase);
+    let country_code = form
+        .country_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_ascii_uppercase);
     let currency = if let Some(code) = &country_code {
-        let country = Country::query().filter(Country::code.eq(code)).first().await?.or_abort(422)?;
+        let country = Country::query()
+            .filter(Country::code.eq(code))
+            .first()
+            .await?
+            .or_abort(422)?;
         country.local_currency.unwrap_or_else(|| form.currency.to_uppercase())
-    } else { form.currency.to_uppercase() };
+    } else {
+        form.currency.to_uppercase()
+    };
     if !currency.bytes().all(|c| c.is_ascii_uppercase()) {
         laravel::validation::invalid!(currency => "Usa un código de moneda de tres letras.");
     }

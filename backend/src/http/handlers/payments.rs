@@ -34,7 +34,9 @@ impl PaymentInput {
             description,
         })
         .await?;
-        if changed { movement = currency_settings::capture_base(movement).await?; }
+        if changed {
+            movement = currency_settings::capture_base(movement).await?;
+        }
         Ok(movement)
     }
 }

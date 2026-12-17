@@ -31,12 +31,13 @@ impl BankingDevice {
     pub fn is_active(&self) -> bool {
         self.capability == BANKING_SMS_WRITE
             && self.revoked_at.is_none()
-            && self.expires_at.is_none_or(|expires_at| expires_at > laravel::now().timestamp())
+            && self
+                .expires_at
+                .is_none_or(|expires_at| expires_at > laravel::now().timestamp())
     }
 
     pub async fn for_token(token: &str) -> laravel::Result<Option<BankingDevice>> {
-        let device = BankingDevice::first_where(BankingDevice::token_hash.eq(BankingDevice::hash_token(token)))
-            .await?;
+        let device = BankingDevice::first_where(BankingDevice::token_hash.eq(BankingDevice::hash_token(token))).await?;
         Ok(device.filter(|device| device.is_active()))
     }
 }

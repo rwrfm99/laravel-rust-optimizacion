@@ -26,10 +26,7 @@ pub async fn index(auth: Authenticated<User>) -> laravel::Result<Json<Value>> {
     for device in devices {
         let house = House::find_or_fail(device.house_id).await?;
         let pending = BankingSmsEvent::query()
-            .filter(
-                BankingSmsEvent::device_id.eq(device.id)
-                    & BankingSmsEvent::status.eq("pending_review"),
-            )
+            .filter(BankingSmsEvent::device_id.eq(device.id) & BankingSmsEvent::status.eq("pending_review"))
             .count()
             .await?;
         let mut item = json!(device);
@@ -40,10 +37,7 @@ pub async fn index(auth: Authenticated<User>) -> laravel::Result<Json<Value>> {
     Ok(Json(json!({ "devices": items })))
 }
 
-pub async fn store(
-    auth: Authenticated<User>,
-    Valid(form): Valid<NewBankingDevice>,
-) -> laravel::Result<Json<Value>> {
+pub async fn store(auth: Authenticated<User>, Valid(form): Valid<NewBankingDevice>) -> laravel::Result<Json<Value>> {
     let house = House::query()
         .filter(House::id.eq(form.house_id))
         .first()
@@ -72,7 +66,10 @@ pub async fn destroy(auth: Authenticated<User>, mut device: BankingDevice) -> la
         return Err(laravel::abort(404));
     }
     if device.revoked_at.is_none() {
-        update!(device { revoked_at: laravel::now() }).await?;
+        update!(device {
+            revoked_at: laravel::now()
+        })
+        .await?;
     }
     Ok(Json(json!({ "revoked": true })))
 }
