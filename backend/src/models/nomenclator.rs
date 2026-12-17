@@ -26,3 +26,10 @@ pub struct Country {
     #[default]
     pub local_currency: Option<String>,
 }
+
+#[model]
+pub struct Currency {
+    pub id: u64,
+    pub code: String,
+    pub name: String,
+}

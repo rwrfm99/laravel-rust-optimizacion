@@ -11,7 +11,7 @@ pub use debt::{Debt, DebtPayment};
 pub use finance::{Budget, House, HouseMembership, Transaction, HouseCurrency, HouseExchangeRate, TransactionEquivalent};
 pub use financing::{Financing, FinancingPayment};
 pub use loan::{Loan, LoanPayment};
-pub use nomenclator::{Category, Country, Element};
+pub use nomenclator::{Category, Country, Currency, Element};
 pub use plan_line::PlanLine;
 pub use role::Role;
 pub use user::{User, UserFactory, UserPolicy};

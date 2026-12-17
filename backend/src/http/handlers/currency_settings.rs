@@ -1,5 +1,5 @@
 use crate::http::handlers::houses;
-use crate::models::{House, HouseCurrency, HouseExchangeRate, Transaction, TransactionEquivalent, User, UserPolicy};
+use crate::models::{Currency, House, HouseCurrency, HouseExchangeRate, Transaction, TransactionEquivalent, User, UserPolicy};
 use laravel::auth::Authenticated;
 use laravel::db;
 use laravel::model::{create, update};
@@ -13,7 +13,7 @@ pub async fn suggestion(auth: Authenticated<User>, request: Request) -> laravel:
     let house: House = request.model("house").await?;
     houses::authorize(&auth, &house).await?;
     let currency = request.route("currency").unwrap_or_default().to_ascii_uppercase();
-    if !valid_currency(&currency) || currency == house.currency || !currencies(&house).await?.contains(&currency) {
+    if !currency_registered(&currency).await? || currency == house.currency || !currencies(&house).await?.contains(&currency) {
         laravel::validation::invalid!(currency => "Selecciona una moneda secundaria habilitada.");
     }
     if house.country_code.as_deref() == Some("CU") {
@@ -82,11 +82,15 @@ pub async fn update(auth: Authenticated<User>, form: ValidRequest<SettingsInput>
     houses::authorize(&auth, &house).await?;
     let mut selected: Vec<String> = form.currencies.iter().map(|v| v.trim().to_ascii_uppercase()).collect();
     selected.sort(); selected.dedup();
-    if selected.len() > 4 || selected.iter().any(|v| v != &house.currency && !valid_currency(v)) || !selected.contains(&house.currency) {
-        laravel::validation::invalid!(currencies => "Incluye la moneda base y selecciona EUR, USD o CUP como monedas secundarias.");
+    let mut unregistered = false;
+    for item in &selected {
+        if item != &house.currency && !currency_registered(item).await? { unregistered = true; }
+    }
+    if selected.len() > 4 || unregistered || !selected.contains(&house.currency) {
+        laravel::validation::invalid!(currencies => "Incluye la moneda base y selecciona monedas registradas en el nomenclador de monedas.");
     }
     if form.multicurrency && selected.len() < 2 { laravel::validation::invalid!(currencies => "Selecciona al menos dos monedas."); }
-    if form.multicurrency && !valid_currency(&house.currency) { laravel::validation::invalid!(currencies => "El modo multimoneda requiere EUR, USD o CUP como moneda base."); }
+    if form.multicurrency && !currency_registered(&house.currency).await? { laravel::validation::invalid!(currencies => "El modo multimoneda requiere una moneda base registrada en el nomenclador de monedas."); }
     let id = house.id;
     let multicurrency = form.multicurrency;
     db::transaction(async |_| {
@@ -110,7 +114,7 @@ pub async fn store(auth: Authenticated<User>, form: ValidRequest<RateInput>) -> 
     let house: House = form.request().model("house").await?;
     houses::authorize(&auth, &house).await?;
     let currency = form.currency.trim().to_ascii_uppercase();
-    if !valid_currency(&currency) || currency == house.currency || !currencies(&house).await?.contains(&currency) { laravel::validation::invalid!(currency => "Selecciona una moneda secundaria habilitada para esta casa."); }
+    if !currency_registered(&currency).await? || currency == house.currency || !currencies(&house).await?.contains(&currency) { laravel::validation::invalid!(currency => "Selecciona una moneda secundaria habilitada para esta casa."); }
     if !(1..=100_000_000_000_000i64).contains(&form.rate_scaled) { laravel::validation::invalid!(rate_scaled => "Introduce una tasa positiva válida."); }
     let house_id = house.id;
     let effective_on = &form.effective_on;
@@ -124,8 +128,8 @@ pub async fn store(auth: Authenticated<User>, form: ValidRequest<RateInput>) -> 
     }).await
 }
 
-pub fn valid_currency(value: &str) -> bool {
-    ["EUR", "USD", "CUP"].contains(&value)
+pub async fn currency_registered(value: &str) -> laravel::Result<bool> {
+    Currency::query().filter(Currency::code.eq(value)).exists().await
 }
 
 pub async fn lock_house(id: u64) -> laravel::Result<House> {
@@ -142,7 +146,7 @@ pub struct Quote { pub original_currency: String, pub original_amount: i64, pub 
 
 pub async fn quote(house: &House, currency: &str, amount: i64, date: &str, enforce_enabled: bool) -> laravel::Result<Quote> {
     let selected = currencies(house).await?;
-    if (currency != house.currency && !valid_currency(currency)) || (enforce_enabled && (!selected.iter().any(|c| c == currency) || (currency != house.currency && !house.multicurrency.unwrap_or(false)))) {
+    if (currency != house.currency && !currency_registered(currency).await?) || (enforce_enabled && (!selected.iter().any(|c| c == currency) || (currency != house.currency && !house.multicurrency.unwrap_or(false)))) {
         laravel::validation::invalid!(currency => "Selecciona una moneda habilitada para esta casa.");
     }
     let Some((rate, rate_on)) = effective_rate(house, currency, date).await? else {

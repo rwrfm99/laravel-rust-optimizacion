@@ -25,12 +25,14 @@ const heading = computed(() => sections[props.section] ?? sections.inicio)
 const houses = ref([]), selected = ref(null), transactions = ref([]), budgets = ref([])
 const catalog = ref([])
 const countries = ref([])
+const currencyCatalog = ref([])
 const busy = ref(false), error = ref(''), message = ref(''), dialog = ref('')
 const loadingHouses = ref(true), housesLoaded = ref(false), loadingHouse = ref(false), houseReady = ref(false), houseError = ref('')
 let houseLoadVersion = 0
 let movementVersion = 0
 const houseForm = reactive({ name: '', currency: '', country_code: null })
 const houseCountry = computed(() => countries.value.find(c => c.code === houseForm.country_code))
+const currencyOptions = computed(() => currencyCatalog.value.map(c => ({ label: `${c.code} — ${c.name}`, value: c.code })))
 const selectedMovement = ref(null)
 const planLines = ref([])
 const dialogTitle = computed(() => {
@@ -95,7 +97,7 @@ async function loadHouse() {
 async function loadInitial() {
   loadingHouses.value = true; error.value = ''
   try {
-    const [catalogData, countryData] = await Promise.all([props.api('/catalog'), props.api('/countries')]); catalog.value = catalogData.categories; countries.value = countryData.countries
+    const [catalogData, countryData, currencyData] = await Promise.all([props.api('/catalog'), props.api('/countries'), props.api('/currencies')]); catalog.value = catalogData.categories; countries.value = countryData.countries; currencyCatalog.value = currencyData.currencies
     await loadHouses(); housesLoaded.value = true
   } catch (e) { error.value = `No se pudo cargar la información inicial. ${e.message}` }
   finally { loadingHouses.value = false }
@@ -209,7 +211,7 @@ onMounted(loadInitial)
         @payment-saved="updateTransaction" @payment-removed="removeTransaction"
         @debt-removed="unlinkDebt" @loan-removed="unlinkLoan" />
       <Financings v-if="section === 'financiamientos'" :api="api" :house="activeHouse" :catalog="catalog" @payment-saved="updateTransaction" @payment-removed="removeTransaction" />
-      <HouseProfile v-if="section === 'casas'" :house="activeHouse" :countries="countries" :api="api" :is-admin="isAdmin" @updated="updateHouse" />
+      <HouseProfile v-if="section === 'casas'" :house="activeHouse" :countries="countries" :currency-catalog="currencyCatalog" :api="api" :is-admin="isAdmin" @updated="updateHouse" />
       <ElectricityEstimate v-show="section === 'casas'" :house="activeHouse" />
       <div v-show="section === 'movimientos'" class="table-card">
         <div class="table-heading">
@@ -278,7 +280,7 @@ onMounted(loadInitial)
             <label>Nombre<q-input aria-label="Nombre de la casa" v-model="houseForm.name" outlined maxlength="100" required /></label>
             <q-select v-model="houseForm.country_code" :options="countries.map(c => ({ label: c.name, value: c.code }))" emit-value map-options outlined label="País de residencia" :rules="[value => !!value || 'Selecciona un país']" hint="La selección automática de moneda está disponible para España y Cuba." />
             <q-input v-if="houseCountry?.local_currency" :model-value="houseCountry.local_currency" outlined readonly label="Moneda local principal" hint="Se determina según el país seleccionado." />
-            <q-input v-else v-model="houseForm.currency" outlined maxlength="3" label="Código de moneda local" hint="Introduce el código de tres letras de la moneda local." :rules="[value => /^[a-zA-Z]{3}$/.test(value || '') || 'Introduce un código de tres letras']" />
+            <q-select v-else v-model="houseForm.currency" :options="currencyOptions" emit-value map-options outlined label="Moneda local" :rules="[value => !!value || 'Selecciona una moneda']" hint="Solo se pueden usar monedas registradas en Nomencladores → Monedas." />
             <q-btn type="submit" unelevated no-caps class="primary-button" label="Crear casa" :loading="busy" />
           </q-form>
           <MovementForm v-else-if="dialog === 'movement'" :transaction="selectedMovement" :house="activeHouse"

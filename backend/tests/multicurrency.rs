@@ -19,6 +19,18 @@ async fn frankfurter_suggestion_uses_secondary_to_base_and_respects_house_access
 }
 
 #[laravel::test]
+async fn currency_settings_only_accept_registered_currencies(app: Application) -> laravel::Result<()> {
+    let admin = create!(User { name: "Admin", email: "fx-reg@example.com", password: "password", role: "admin" }).await?;
+    let house = create!(House { name: "Casa", currency: "EUR" }).await?;
+    let settings = format!("/api/houses/{}/currency-settings", house.id);
+    app.put(&settings).acting_as(&admin).json(json!({"multicurrency":true,"currencies":["EUR","GBP","XYZ"]})).await.assert_unprocessable();
+    app.put(&settings).acting_as(&admin).json(json!({"multicurrency":true,"currencies":["EUR","GBP"]})).await.assert_ok();
+    let rates = format!("/api/houses/{}/exchange-rates", house.id);
+    app.post(&rates).acting_as(&admin).json(json!({"currency":"XYZ","effective_on":"2026-12-01","rate_scaled":90000000})).await.assert_unprocessable();
+    Ok(())
+}
+
+#[laravel::test]
 async fn eltoque_suggestion_requires_a_server_key_and_reads_the_ecu_key(app: Application) -> laravel::Result<()> {
     let admin = create!(User { name: "Admin", email: "fx-cu@example.com", password: "password", role: "admin" }).await?;
     let house = create!(House { name: "Casa Cuba", currency: "CUP", country_code: Some("CU") }).await?;

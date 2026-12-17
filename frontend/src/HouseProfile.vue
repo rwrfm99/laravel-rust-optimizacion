@@ -5,7 +5,7 @@ import 'leaflet/dist/leaflet.css'
 import PlaceSearch from './PlaceSearch.vue'
 import HouseCurrencies from './HouseCurrencies.vue'
 
-const props = defineProps({ house: { type: Object, required: true }, countries: { type: Array, default: () => [] }, api: { type: Function, required: true }, isAdmin: Boolean })
+const props = defineProps({ house: { type: Object, required: true }, countries: { type: Array, default: () => [] }, currencyCatalog: { type: Array, default: () => [] }, api: { type: Function, required: true }, isAdmin: Boolean })
 const emit = defineEmits(['updated'])
 const editing = ref(false), saving = ref(false), error = ref(''), locationError = ref(''), mapOpen = ref(false), mapElement = ref(null)
 const form = reactive({ occupants: null, location_label: '', country_code: '', latitude: null, longitude: null })
@@ -86,7 +86,7 @@ onBeforeUnmount(closeMap)
       </q-form>
     </q-card-section></q-card></q-dialog>
   </section>
-  <HouseCurrencies :house="house" :api="api" :is-admin="isAdmin" @updated="emit('updated', $event)" />
+  <HouseCurrencies :house="house" :currency-catalog="currencyCatalog" :api="api" :is-admin="isAdmin" @updated="emit('updated', $event)" />
 </template>
 
 <style scoped>

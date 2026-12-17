@@ -2,6 +2,7 @@ pub mod budgets;
 pub mod catalog;
 pub mod categories;
 pub mod countries;
+pub mod currencies;
 pub mod debt_payments;
 pub mod debts;
 pub mod elements;

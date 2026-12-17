@@ -1,6 +1,7 @@
 use crate::http::handlers::{
-    budgets, catalog, categories, countries, debt_payments, debts, elements, house_memberships, houses, loan_payments,
-    loans, plan_lines, roles, sessions, transactions, users, financings, financing_payments, currency_settings,
+    budgets, catalog, categories, countries, currencies, debt_payments, debts, elements, house_memberships, houses,
+    loan_payments, loans, plan_lines, roles, sessions, transactions, users, financings, financing_payments,
+    currency_settings,
 };
 use laravel::auth::Authenticate;
 use laravel::prelude::*;
@@ -15,6 +16,9 @@ pub fn routes(route: &mut Router) {
         route.post("/api/categories/{category}/elements", elements::store);
         route.get("/api/countries", countries::index);
         route.put("/api/countries/{country}", countries::update);
+        route.get("/api/currencies", currencies::index);
+        route.post("/api/currencies", currencies::store);
+        route.put("/api/currencies/{currency}", currencies::update);
         route.get("/api/houses", houses::index);
         route.post("/api/houses", houses::store);
         route.put("/api/houses/{house}/profile", houses::update);

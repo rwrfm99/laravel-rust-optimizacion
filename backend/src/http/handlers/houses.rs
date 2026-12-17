@@ -57,6 +57,9 @@ pub async fn store(auth: Authenticated<User>, Valid(form): Valid<NewHouse>) -> l
     if !currency.bytes().all(|c| c.is_ascii_uppercase()) {
         laravel::validation::invalid!(currency => "Usa un código de moneda de tres letras.");
     }
+    if !currency_settings::currency_registered(&currency).await? {
+        laravel::validation::invalid!(currency => "La moneda no está registrada en Nomencladores → Monedas.");
+    }
     let house = create!(House {
         name: &form.name,
         currency: &currency,

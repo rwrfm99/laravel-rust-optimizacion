@@ -97,3 +97,56 @@ async fn nomenclators_are_persisted_and_writable_only_by_administrators(app: App
     assert_eq!(app::models::Country::find_or_fail(spain.id).await?.code, "ES");
     Ok(())
 }
+
+#[laravel::test]
+async fn currency_nomenclator_is_seeded_and_writable_only_by_administrators(app: Application) -> laravel::Result<()> {
+    let admin = create!(User { name: "Admin", email: "currency-admin@example.com", password: "password", role: "admin" }).await?;
+    let member = User::factory().create().await?;
+    app.get("/api/currencies")
+        .header("Accept", "application/json")
+        .await
+        .assert_unauthorized();
+    app.get("/api/currencies")
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .assert_json_fragment(json!({"code": "EUR", "name": "Euro"}))
+        .assert_json_fragment(json!({"code": "CUP", "name": "Peso cubano"}));
+    app.post("/api/currencies")
+        .acting_as(&member)
+        .json(json!({"code": "INR", "name": "Rupia india"}))
+        .await
+        .assert_forbidden();
+    app.post("/api/currencies")
+        .acting_as(&admin)
+        .json(json!({"code": "inr", "name": "Rupia india"}))
+        .await
+        .assert_ok()
+        .assert_json(json!({"currency": {"code": "INR", "name": "Rupia india"}}));
+    app.post("/api/currencies")
+        .acting_as(&admin)
+        .json(json!({"code": "inr", "name": "Otra"}))
+        .await
+        .assert_unprocessable();
+    app.post("/api/currencies")
+        .acting_as(&admin)
+        .json(json!({"code": "AB", "name": "Corta"}))
+        .await
+        .assert_unprocessable();
+    let inr = app::models::Currency::query()
+        .filter(app::models::Currency::code.eq("INR"))
+        .first_or_fail()
+        .await?;
+    app.put(format!("/api/currencies/{}", inr.id))
+        .acting_as(&member)
+        .json(json!({"name": "Prueba"}))
+        .await
+        .assert_forbidden();
+    app.put(format!("/api/currencies/{}", inr.id))
+        .acting_as(&admin)
+        .json(json!({"name": "Rupia india corregida"}))
+        .await
+        .assert_ok();
+    assert_eq!(app::models::Currency::find_or_fail(inr.id).await?.code, "INR");
+    Ok(())
+}

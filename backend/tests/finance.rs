@@ -13,6 +13,9 @@ async fn house_currency_follows_configured_country_or_manual_fallback(app: Appli
     app.post("/api/houses").acting_as(&admin).json(json!({"name":"Reino Unido", "country_code":"GB", "currency":"GBP"})).await
         .assert_ok().assert_json(json!({"house":{"country_code":"GB", "currency":"GBP"}}));
     app.post("/api/houses").acting_as(&admin).json(json!({"name":"Incompatible", "country_code":"GB", "currency":"12!"})).await.assert_unprocessable();
+    app.post("/api/houses").acting_as(&admin).json(json!({"name":"Manual", "currency":"MXN"})).await
+        .assert_ok().assert_json(json!({"house":{"country_code":null,"currency":"MXN"}}));
+    app.post("/api/houses").acting_as(&admin).json(json!({"name":"Exótica", "currency":"XYZ"})).await.assert_unprocessable();
     Ok(())
 }
 
