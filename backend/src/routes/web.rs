@@ -19,15 +19,15 @@ pub fn routes(route: &mut Router) {
     route.middleware(Authenticate).group(|route| {
         route.get("/api/banking/devices", banking_devices::index);
         route.post("/api/banking/devices", banking_devices::store);
-        route.delete("/api/banking/devices/{device}", banking_devices::destroy);
+        route.delete("/api/banking/devices/{banking_device}", banking_devices::destroy);
         route.get("/api/banking/sms/events", banking_sms_events::index);
         route.get("/api/banking/sms/balances", banking_balances::index);
         route.post(
-            "/api/banking/sms/events/{event}/confirm",
+            "/api/banking/sms/events/{banking_sms_event}/confirm",
             banking_event_reviews::confirm,
         );
         route.post(
-            "/api/banking/sms/events/{event}/dismiss",
+            "/api/banking/sms/events/{banking_sms_event}/dismiss",
             banking_event_reviews::dismiss,
         );
         route.delete("/api/session", sessions::destroy);

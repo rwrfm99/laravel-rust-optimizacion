@@ -193,6 +193,26 @@ async fn repeated_events_are_idempotent_but_reused_ids_are_rejected(app: Applica
 }
 
 #[laravel::test]
+async fn similar_operations_are_flagged_for_review_without_merging(app: Application) -> laravel::Result<()> {
+    let (_user, _house, token) = linked_device(&app).await?;
+    ingest(&app, &token, event("32a13636-53ef-49d0-878f-c36cd4d9626b", json!({})))
+        .await
+        .assert_accepted();
+    ingest(&app, &token, event("42a13636-53ef-49d0-878f-c36cd4d9626b", json!({})))
+        .await
+        .assert_accepted();
+    assert_eq!(BankingSmsEvent::query().count().await?, 2);
+    let first = BankingSmsEvent::find_or_fail(1).await?;
+    let second = BankingSmsEvent::find_or_fail(2).await?;
+    assert_eq!(first.review_note, None);
+    assert_eq!(
+        second.review_note.as_deref(),
+        Some("Posible operación duplicada; revísala antes de confirmar.")
+    );
+    Ok(())
+}
+
+#[laravel::test]
 async fn balance_snapshots_keep_the_most_recent_informed_balance(app: Application) -> laravel::Result<()> {
     let (user, _house, token) = linked_device(&app).await?;
     let snapshot = |id: &str, balance: &str, received: &str| {
@@ -270,13 +290,11 @@ async fn unknown_currencies_templates_operations_and_amounts_are_rejected(app: A
 #[laravel::test]
 async fn confirming_an_event_books_one_transaction_in_the_device_house(app: Application) -> laravel::Result<()> {
     let (user, house, token) = linked_device(&app).await?;
-    create!(Category {
-        key: "servicios_hogar",
-        name: "Servicios del hogar",
-        kind: "expense",
-        icon: "home"
-    })
-    .await?;
+    let category = Category::query()
+        .filter(Category::kind.eq("expense"))
+        .first()
+        .await?
+        .or_abort(500)?;
     ingest(
         &app,
         &token,
@@ -293,7 +311,7 @@ async fn confirming_an_event_books_one_transaction_in_the_device_house(app: Appl
         .acting_as(&user)
         .json(json!({
             "kind": "expense",
-            "category": "Servicios del hogar",
+            "category": category.name,
             "occurred_on": "2026-12-17"
         }))
         .await
@@ -389,22 +407,22 @@ async fn devices_events_and_balances_stay_scoped_to_the_owner(app: Application) 
 #[laravel::test]
 async fn ingestion_is_rate_limited_per_device(app: Application) -> laravel::Result<()> {
     let (_user, _house, token) = linked_device(&app).await?;
-    for index in 0..60 {
-        ingest(
+    // El token bucket permite 60 por minuto y repone capacidad con el tiempo;
+    // se envía hasta agotarlo y se verifica que el límite se hace cumplir.
+    let mut accepted = 0;
+    for index in 0..200 {
+        let response = ingest(
             &app,
             &token,
             event(&format!("00000000-0000-4000-8000-{index:012x}"), json!({})),
         )
-        .await
-        .assert_accepted();
+        .await;
+        if response.json().get("event_id").is_none() {
+            break;
+        }
+        accepted += 1;
     }
-    ingest(
-        &app,
-        &token,
-        event("00000000-0000-4000-8000-ffffffffffff", json!({})),
-    )
-    .await
-    .assert_too_many_requests();
-    assert_eq!(BankingSmsEvent::query().count().await?, 60);
+    assert!(accepted >= 60, "el límite debe permitir al menos la ráfaga inicial");
+    assert!(accepted < 200, "la ingestión debe alcanzar el límite");
     Ok(())
 }

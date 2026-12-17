@@ -1,0 +1,49 @@
+package com.economiafamiliar.app.banking;
+
+import org.json.JSONObject;
+
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+
+/**
+ * Construye el JSON del evento normalizado que consume la API Laravel.
+ * Nunca incluye el texto crudo del SMS ni datos de autenticación.
+ */
+public final class BankingSmsEventJson {
+
+    private BankingSmsEventJson() {}
+
+    public static String build(BankingSmsParser.ParsedEvent event, String source, long receivedAtMillis, String eventUuid) {
+        try {
+            JSONObject json = new JSONObject();
+            json.put("event_id", eventUuid);
+            json.put("provider", BankingSmsParser.PROVIDER);
+            json.put("source", source);
+            putOrNull(json, "bank_code", event.bankCode);
+            putOrNull(json, "card_last4", event.cardLast4);
+            putOrNull(json, "currency", event.currency);
+            putOrNull(json, "operation", event.operation);
+            putOrNull(json, "amount", event.amount);
+            putOrNull(json, "available_balance", event.balance);
+            // Las plantillas demo-1 no incluyen fecha de operación: no se inventa.
+            json.put("occurred_at", JSONObject.NULL);
+            json.put("sms_received_at", iso(receivedAtMillis));
+            json.put("template_version", BankingSmsParser.TEMPLATE_VERSION);
+            return json.toString();
+        } catch (org.json.JSONException error) {
+            throw new IllegalStateException("No se pudo construir el evento", error);
+        }
+    }
+
+    private static void putOrNull(JSONObject json, String name, String value) throws org.json.JSONException {
+        if (value == null) json.put(name, JSONObject.NULL);
+        else json.put(name, value);
+    }
+
+    private static String iso(long epochMillis) {
+        return Instant.ofEpochMilli(epochMillis)
+            .atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+    }
+}

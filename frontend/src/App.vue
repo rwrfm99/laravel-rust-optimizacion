@@ -3,8 +3,14 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import Finance from './Finance.vue'
 import Nomenclators from './Nomenclators.vue'
 import HouseAccess from './HouseAccess.vue'
+import Banking from './Banking.vue'
 import logo from './sp-system-logo.png'
 import { useQuasar } from 'quasar'
+import { disconnectBankingSms, isBankingSmsAvailable } from './services/banking-sms.js'
+
+// URL base del API para la app nativa (se configura en compilación con
+// VITE_API_BASE_URL). Sin valor, la SPA web conserva las rutas relativas.
+const API_BASE = import.meta.env.VITE_API_BASE_URL || ''
 
 const user = ref(null), page = ref('inicio'), loading = ref(true), busy = ref(false)
 const dialog = ref(''), error = ref(''), notice = ref(''), users = ref([]), roles = ref([])
@@ -21,6 +27,7 @@ const navigation = [
   { key: 'prestamos', label: 'Préstamos realizados', icon: 'handshake' },
   { key: 'deudas', label: 'Deudas', icon: 'credit_card' },
   { key: 'financiamientos', label: 'Financiamientos', icon: 'payments' },
+  { key: 'bancos', label: 'Bancos', icon: 'account_balance' },
   { key: 'casas', label: 'Casas', icon: 'home_work' },
   { key: 'nomencladores', label: 'Nomencladores', icon: 'category', admin: true },
   { key: 'admin', label: 'Usuarios y roles', icon: 'manage_accounts', admin: true }
@@ -31,7 +38,7 @@ const initials = computed(() => (user.value?.name || 'U').split(' ').slice(0, 2)
 async function api(path, options = {}) {
   const cookie = document.cookie.split('; ').find(x => x.startsWith('XSRF-TOKEN='))
   const token = cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : ''
-  const response = await fetch(`/api${path}`, { credentials: 'same-origin', ...options, headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token, ...options.headers } })
+  const response = await fetch(`${API_BASE}/api${path}`, { credentials: API_BASE ? 'include' : 'same-origin', ...options, headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token, ...options.headers } })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error((data.errors && Object.values(data.errors).flat().join(' ')) || data.message || `No se pudo completar la operación (${response.status}).`)
   return data
@@ -52,6 +59,9 @@ async function signIn() { await run(async () => {
   login.password = ''; dialog.value = ''; notice.value = 'Sesión iniciada correctamente.'
 }) }
 async function signOut() { await run(async () => {
+  // Al cerrar sesión se detiene la captura y se limpian los pendientes locales
+  // del plugin bancario; la revocación de dispositivos queda en Bancos.
+  if (isBankingSmsAvailable()) await disconnectBankingSms().catch(() => {})
   await api('/session', { method: 'DELETE' }); user.value = null; users.value = []; roles.value = []; page.value = 'inicio'; notice.value = 'Sesión cerrada.'
 }) }
 async function createUser() { await run(async () => {
@@ -115,6 +125,7 @@ onMounted(async () => { await run(async () => { user.value = (await api('/sessio
       <q-banner v-if="notice" class="message success-message" rounded><template #avatar><q-icon name="check_circle_outline" /></template>{{ notice }}<template #action><q-btn flat round icon="close" @click="notice = ''" /></template></q-banner>
       <Finance v-if="user" v-show="financePages.includes(page)" :api="api" :is-admin="isAdmin" :user-id="user.id" :section="page" @show-debts="navigate('deudas')" @show-loans="navigate('prestamos')" @show-financings="navigate('financiamientos')" />
       <Nomenclators v-if="user && isAdmin && page === 'nomencladores'" :api="api" />
+      <Banking v-if="user && page === 'bancos'" :api="api" />
       <template v-if="!user"><div class="eyebrow"><span></span> TU ESPACIO DE TRABAJO</div><h1>Todo comienza aquí<span class="accent">.</span></h1><p class="lead">Un lugar sencillo para organizar el acceso a tu aplicación.</p>
         <div class="welcome-card"><div class="welcome-icon"><q-icon name="waving_hand" size="28px" /></div><div><div class="card-kicker">BIENVENIDO</div><h2>{{ user ? `Hola, ${user.name}` : 'Bienvenido a tu panel' }}</h2><p>{{ user ? 'Tu sesión está activa. Usa el menú de usuario para acceder a las opciones disponibles.' : 'Inicia sesión para acceder a tu espacio de trabajo y a las herramientas disponibles.' }}</p>
           <q-btn v-if="!user" unelevated no-caps class="primary-button" label="Iniciar sesión" icon-right="arrow_forward" @click="openDialog('login')" /><q-btn v-else-if="isAdmin" unelevated no-caps class="primary-button" label="Administrar usuarios" icon-right="arrow_forward" @click="admin" />

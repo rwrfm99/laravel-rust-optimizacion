@@ -79,4 +79,8 @@ La aplicación usa cookies de sesión, protección CSRF y limitación de intento
 
 El backend responde con 404 en `/` porque no tiene páginas ni rutas de negocio; abre el frontend en el puerto 5173. Tras modificar `backend/.env`, reinicia el servidor Rust para que lea la nueva configuración.
 
+## Aplicación Android
+
+La SPA también se distribuye como app Android híbrida (Capacitor 8) con una sección **Bancos** para sincronizar operaciones reconocidas por SMS de PAGOxMOVIL, siempre pendientes de revisión manual. Aplica la migración con `cargo run -- migrate` y compila la APK con `npm.cmd run android:apk` desde `frontend`. Documentación de compilación, pruebas, configuración y limitaciones: [APK_ANDROID.md](APK_ANDROID.md).
+
 Documentación: https://laravel.com/rust/docs

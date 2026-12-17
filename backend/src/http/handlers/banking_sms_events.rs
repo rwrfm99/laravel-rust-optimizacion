@@ -159,6 +159,30 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
     } else {
         "pending_review"
     };
+    // Two real operations can share amount, currency, and bank, so matches are
+    // only review candidates: the event is never merged or auto-dismissed.
+    let review_note = if amount_cents.is_some() {
+        let from = form.sms_received_at.minus(48.hours());
+        let to = form.sms_received_at.plus(48.hours());
+        let similar = BankingSmsEvent::query()
+            .filter(BankingSmsEvent::device_id.eq(device.id))
+            .filter(BankingSmsEvent::operation.eq(&form.operation))
+            .filter(BankingSmsEvent::currency.eq(&currency))
+            .filter(BankingSmsEvent::bank_code.eq(&bank_code))
+            .filter(BankingSmsEvent::amount_cents.eq(amount_cents.unwrap()))
+            .filter(BankingSmsEvent::sms_received_at.ge(from))
+            .filter(BankingSmsEvent::sms_received_at.le(to))
+            .filter(BankingSmsEvent::status.eq("pending_review"))
+            .exists()
+            .await?;
+        if similar {
+            Some("Posible operación duplicada; revísala antes de confirmar.".to_string())
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     db::transaction(async |_| {
         let event = create!(BankingSmsEvent {
             device_id: device.id,
@@ -177,7 +201,7 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
             template_version: &form.template_version,
             status: status,
             payload_hash: &payload_hash,
-            review_note: Option::<String>::None,
+            review_note: review_note.as_deref(),
             transaction_id: Option::<u64>::None,
             reviewed_by: Option::<u64>::None,
             reviewed_at: Option::<Timestamp>::None,

@@ -1,0 +1,308 @@
+<script setup>
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import {
+  bankingSmsApiBaseUrl,
+  configureBankingSms,
+  disconnectBankingSms,
+  getBankingSmsStatus,
+  importBankingSmsHistory,
+  isBankingSmsAvailable,
+  requestBankingSmsHistoryPermission,
+  requestBankingSmsReceivePermission,
+  setBankingSmsEnabled,
+  syncBankingSmsNow
+} from './services/banking-sms.js'
+import { formatDateTime, localDateFromIso, money, operationLabel, sourceLabel, statusInfo } from './bankingFormat.js'
+
+const props = defineProps({ api: { type: Function, required: true } })
+const native = isBankingSmsAvailable()
+
+const loading = ref(true), busy = ref(false), error = ref(''), notice = ref('')
+const devices = ref([]), events = ref([]), balances = ref([]), houses = ref([]), catalog = ref([])
+const smsStatus = ref({ available: false })
+const dialog = ref('')
+const linkForm = reactive({ name: 'Teléfono Android', house: null })
+const confirmForm = reactive({ event: null, kind: 'expense', category: null, description: '', occurredOn: '' })
+const dismissForm = reactive({ event: null, note: '' })
+const historyForm = reactive({ from: '', to: '', limit: 200 })
+const unlinkTarget = ref(null)
+
+const pendingCount = computed(() => events.value.filter(event => event.status === 'pending_review').length)
+const confirmCategories = computed(() => catalog.value.filter(item => item.kind === confirmForm.kind).map(item => item.name))
+const houseOptions = computed(() => houses.value.map(house => ({ label: house.name, id: house.id })))
+watch(() => confirmForm.kind, () => { confirmForm.category = null })
+
+async function run(action) { busy.value = true; error.value = ''; notice.value = ''; try { await action() } catch (e) { error.value = e.message } finally { busy.value = false } }
+async function load() {
+  const [deviceData, eventData, balanceData] = await Promise.all([
+    props.api('/banking/devices'), props.api('/banking/sms/events'), props.api('/banking/sms/balances')
+  ])
+  devices.value = deviceData.devices; events.value = eventData.events; balances.value = balanceData.balances
+}
+async function refreshSmsStatus() { if (native) smsStatus.value = await getBankingSmsStatus() }
+onMounted(async () => { await run(async () => { await load(); await refreshSmsStatus() }); loading.value = false })
+
+function deviceState(device) {
+  if (device.revoked_at) return { label: 'Revocado', color: 'negative' }
+  if (device.expires_at && new Date(device.expires_at).getTime() < Date.now()) return { label: 'Caducado', color: 'warning' }
+  return { label: 'Activo', color: 'positive' }
+}
+const permissionLabel = value => ({ granted: 'Concedido', denied: 'Denegado', limited: 'Limitado', prompt: 'Por solicitar' }[value] || 'Desconocido')
+
+async function openLink() {
+  await run(async () => {
+    if (!houses.value.length) houses.value = (await props.api('/houses')).houses
+    if (!linkForm.house) linkForm.house = houseOptions.value[0] ?? null
+    error.value = ''; dialog.value = 'link'
+  })
+}
+async function linkDevice() { await run(async () => {
+  const data = await props.api('/banking/devices', { method: 'POST', body: JSON.stringify({ name: linkForm.name, house_id: linkForm.house?.id ?? null }) })
+  dialog.value = ''
+  // El token viaja cifrado al plugin nativo; nunca se muestra en pantalla.
+  await configureBankingSms({ apiBaseUrl: bankingSmsApiBaseUrl(), deviceId: data.device.id, token: data.token })
+  notice.value = 'Dispositivo vinculado y configurado en este teléfono.'
+  await load(); await refreshSmsStatus()
+}) }
+function openUnlink(device) { unlinkTarget.value = device; error.value = ''; dialog.value = 'unlink' }
+async function unlinkDevice() { await run(async () => {
+  const device = unlinkTarget.value
+  await props.api(`/banking/devices/${device.id}`, { method: 'DELETE' })
+  if (native && smsStatus.value.deviceId === device.id) await disconnectBankingSms().catch(() => {})
+  dialog.value = ''; unlinkTarget.value = null; notice.value = 'Dispositivo desconectado y credencial revocada.'
+  await load(); await refreshSmsStatus()
+}) }
+
+async function requestReceive() { await run(async () => { await requestBankingSmsReceivePermission(); await refreshSmsStatus() }) }
+function openHistory() { error.value = ''; Object.assign(historyForm, { from: '', to: '', limit: 200 }); dialog.value = 'history' }
+async function importHistory() { await run(async () => {
+  const permission = await requestBankingSmsHistoryPermission()
+  if (!permission.granted) { error.value = 'La importación del historial necesita su propio permiso de lectura de SMS.'; return }
+  const result = await importBankingSmsHistory({ from: historyForm.from || null, to: historyForm.to || null, limit: historyForm.limit })
+  dialog.value = ''
+  notice.value = `Importación del historial solicitada: ${result.imported ?? 0} eventos en cola, ${result.skipped ?? 0} omitidos.`
+  await load(); await refreshSmsStatus()
+}) }
+async function toggleCapture(enabled) { await run(async () => {
+  await setBankingSmsEnabled(enabled)
+  await refreshSmsStatus()
+  notice.value = enabled ? 'Lectura de mensajes nuevos activada.' : 'Lectura de mensajes nuevos desactivada.'
+}) }
+async function syncNow() { await run(async () => {
+  await syncBankingSmsNow()
+  notice.value = 'Sincronización solicitada; los pendientes se enviarán cuando haya red.'
+  await refreshSmsStatus()
+}) }
+
+async function openConfirm(event) {
+  await run(async () => {
+    if (!catalog.value.length) catalog.value = (await props.api('/catalog')).categories
+    const kind = event.operation === 'transfer_received' || event.operation === 'refund' ? 'income' : 'expense'
+    Object.assign(confirmForm, { event, kind, category: null, description: '', occurredOn: localDateFromIso(event.sms_received_at) || '' })
+    error.value = ''; dialog.value = 'confirm'
+  })
+}
+async function confirmEvent() { await run(async () => {
+  await props.api(`/banking/sms/events/${confirmForm.event.id}/confirm`, {
+    method: 'POST',
+    body: JSON.stringify({ kind: confirmForm.kind, category: confirmForm.category, description: confirmForm.description || null, occurred_on: confirmForm.occurredOn || null })
+  })
+  dialog.value = ''; confirmForm.event = null; notice.value = 'Evento confirmado y registrado en Movimientos.'
+  await load()
+}) }
+function openDismiss(event) { Object.assign(dismissForm, { event, note: '' }); error.value = ''; dialog.value = 'dismiss' }
+async function dismissEvent() { await run(async () => {
+  await props.api(`/banking/sms/events/${dismissForm.event.id}/dismiss`, { method: 'POST', body: JSON.stringify({ note: dismissForm.note || null }) })
+  dialog.value = ''; dismissForm.event = null; notice.value = 'Evento descartado; queda registrado en la auditoría.'
+  await load()
+}) }
+</script>
+
+<template>
+  <section class="banking">
+    <div class="heading">
+      <div><h1>Sincronización PAGOxMOVIL</h1>
+      <p>Recibe operaciones bancarias desde SMS autorizados de PAGOxMOVIL y revísalas antes de registrarlas como movimientos.</p></div>
+    </div>
+    <q-banner v-if="error && !dialog" class="alert" role="alert" rounded>{{ error }}<q-btn flat no-caps label="Reintentar" @click="run(load)" /></q-banner>
+    <q-banner v-if="notice" class="success" role="status" rounded>{{ notice }}</q-banner>
+    <q-banner v-if="!native" class="info" rounded>
+      <template #avatar><q-icon name="phone_android" /></template>
+      La lectura de SMS y la sincronización automática solo están disponibles en la aplicación Android. Desde el navegador puedes revisar las operaciones recibidas, ver el último saldo informado y registrar movimientos manualmente en <strong>Movimientos</strong>. Vincula tu dispositivo desde la aplicación Android.
+    </q-banner>
+
+    <div class="panel">
+      <div class="panel-heading">
+        <div><h2>Dispositivos vinculados</h2><p>Cada teléfono se vincula a una casa y solo puede enviar eventos de esa casa.</p></div>
+        <q-btn v-if="native" unelevated no-caps color="primary" icon="add" label="Vincular dispositivo" :disable="busy" @click="openLink" />
+      </div>
+      <div v-if="loading" class="empty" role="status">Cargando…</div>
+      <div v-else-if="!devices.length" class="empty">Aún no hay dispositivos vinculados.</div>
+      <template v-else>
+        <div v-for="device in devices" :key="device.id" class="device-row">
+          <div class="device-main">
+            <strong>{{ device.name }}</strong>
+            <small>{{ device.house_name }} · {{ device.pending_events }} pendiente(s) · Último envío: {{ device.last_seen_at ? formatDateTime(device.last_seen_at) : 'nunca' }}</small>
+          </div>
+          <q-badge :color="deviceState(device).color">{{ deviceState(device).label }}</q-badge>
+          <q-btn flat dense no-caps color="negative" :aria-label="`Desconectar ${device.name}`" @click="openUnlink(device)">Desconectar</q-btn>
+        </div>
+      </template>
+      <p class="hint note">Los dispositivos caducan a los 90 días; vuelve a vincularlos cuando expirezcan.</p>
+    </div>
+
+    <div v-if="native" class="panel">
+      <div class="panel-heading">
+        <div><h2>Lectura de SMS en este teléfono</h2>
+        <p>La lectura ocurre solo en el dispositivo, con tu consentimiento explícito. Solo se procesan mensajes financieros reconocidos de PAGOxMOVIL; nunca se guardan ni transmiten el texto completo, códigos, claves ni mensajes de otros remitentes.</p></div>
+      </div>
+      <q-banner v-if="smsStatus.needsReauth" class="alert" role="alert" rounded>
+        <template #avatar><q-icon name="lock_reset" /></template>
+        El servidor rechazó la credencial de este dispositivo. Vuelve a vincular el dispositivo para reanudar la sincronización.
+      </q-banner>
+      <q-banner v-if="smsStatus.lastError" class="alert" role="alert" rounded>Último error de sincronización: {{ smsStatus.lastError }}</q-banner>
+      <div class="status-grid">
+        <div class="status-cell"><span>Permiso de SMS nuevos</span><strong>{{ permissionLabel(smsStatus.receivePermission) }}</strong></div>
+        <div class="status-cell"><span>Permiso de historial</span><strong>{{ permissionLabel(smsStatus.historyPermission) }}</strong></div>
+        <div class="status-cell"><span>Estado de captura</span><strong>{{ smsStatus.configured ? (smsStatus.enabled ? 'Activada' : 'Desactivada') : 'Sin configurar' }}</strong></div>
+        <div class="status-cell"><span>Pendientes en el dispositivo</span><strong>{{ smsStatus.pendingCount ?? 0 }}</strong></div>
+        <div class="status-cell"><span>Última sincronización</span><strong>{{ smsStatus.lastSyncAt ? formatDateTime(smsStatus.lastSyncAt) : 'nunca' }}</strong></div>
+      </div>
+      <p class="hint note">Conceder un permiso no significa que se haya recibido un SMS válido. La sincronización puede retrasarse sin red, por Doze o por restricciones del fabricante.</p>
+      <div class="actions">
+        <q-btn v-if="smsStatus.configured && smsStatus.receivePermission !== 'granted'" unelevated no-caps color="primary" icon="sms" label="Permitir SMS nuevos" :disable="busy" @click="requestReceive" />
+        <q-toggle v-if="smsStatus.configured" label="Leer mensajes nuevos" :model-value="!!smsStatus.enabled" :disable="busy || smsStatus.receivePermission !== 'granted'" @update:model-value="toggleCapture" />
+        <q-btn v-if="smsStatus.configured" outline no-caps color="primary" icon="history" label="Importar historial…" :disable="busy" @click="openHistory" />
+        <q-btn v-if="smsStatus.configured" outline no-caps color="primary" icon="sync" label="Sincronizar ahora" :disable="busy" @click="syncNow" />
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-heading"><div><h2>Último saldo informado</h2><p>Saldo reportado por el último SMS de consulta; no es un saldo bancario en tiempo real.</p></div></div>
+      <div v-if="!balances.length" class="empty">Aún no hay saldos informados.</div>
+      <div v-for="balance in balances" :key="balance.id" class="balance-row">
+        <div class="balance-main">
+          <strong>{{ money(balance.available_balance_cents, balance.currency) }}</strong>
+          <small>{{ balance.house_name }} · {{ balance.bank_code }}<template v-if="balance.card_last4"> · ••••{{ balance.card_last4 }}</template> · {{ formatDateTime(balance.sms_received_at) }}</small>
+        </div>
+        <q-badge color="grey">{{ balance.label }}</q-badge>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-heading"><div><h2>Operaciones recibidas</h2><p>Ninguna operación se registra automáticamente: revisa y confirma cada evento.</p></div>
+      <q-badge v-if="pendingCount" color="warning">{{ pendingCount }} por revisar</q-badge></div>
+      <div v-if="loading" class="empty" role="status">Cargando…</div>
+      <div v-else-if="!events.length" class="empty">Aún no hay eventos de SMS.</div>
+      <template v-else>
+      <div v-for="event in events" :key="event.id" class="event-row">
+        <div class="event-main">
+          <div class="event-title">
+            <strong>{{ operationLabel(event.operation) }}</strong>
+            <q-badge :color="statusInfo(event.status).color" :icon="statusInfo(event.status).icon">{{ statusInfo(event.status).label }}</q-badge>
+          </div>
+          <small>
+            {{ event.house_name }} · {{ event.bank_code }}<template v-if="event.card_last4"> · ••••{{ event.card_last4 }}</template> · {{ sourceLabel(event.source) }} · recibido {{ formatDateTime(event.sms_received_at) }}
+            <template v-if="event.review_note"> · {{ event.review_note }}</template>
+          </small>
+        </div>
+        <div class="event-amount">
+          <strong v-if="event.amount_cents !== null">{{ money(event.amount_cents, event.currency) }}</strong>
+          <span v-if="event.available_balance_cents !== null" class="hint">Saldo informado: {{ money(event.available_balance_cents, event.currency) }}</span>
+        </div>
+        <div v-if="event.status === 'pending_review'" class="event-actions">
+          <q-btn unelevated no-caps color="primary" icon="check" label="Revisar y confirmar" :disable="busy" :aria-label="`Confirmar ${operationLabel(event.operation)}`" @click="openConfirm(event)" />
+          <q-btn flat no-caps color="negative" icon="close" label="Descartar" :disable="busy" :aria-label="`Descartar ${operationLabel(event.operation)}`" @click="openDismiss(event)" />
+        </div>
+      </div>
+      </template>
+    </div>
+
+    <q-dialog :model-value="!!dialog" @update:model-value="v => { if (!v && !busy) dialog = '' }">
+      <q-card class="editor">
+        <q-card-section class="editor-title">
+          <div>
+            <h2 v-if="dialog === 'link'">Vincular dispositivo</h2>
+            <h2 v-else-if="dialog === 'unlink'">Desconectar dispositivo</h2>
+            <h2 v-else-if="dialog === 'history'">Importar historial de SMS</h2>
+            <h2 v-else-if="dialog === 'confirm'">Confirmar operación</h2>
+            <h2 v-else-if="dialog === 'dismiss'">Descartar operación</h2>
+            <p v-if="dialog === 'link'">El teléfono queda autorizado a enviar eventos de la casa elegida. El token se guarda cifrado en el dispositivo.</p>
+            <p v-else-if="dialog === 'unlink'">Se revocará la credencial del dispositivo y se detendrá la sincronización. Los eventos ya recibidos se conservan para auditoría.</p>
+            <p v-else-if="dialog === 'history'">Se leerán solo mensajes de PAGOxMOVIL en el rango elegido, en el dispositivo, y se enviarán como eventos pendientes de revisión.</p>
+            <p v-else-if="dialog === 'confirm'">Revisa los datos y elige categoría y fecha antes de registrar el movimiento.</p>
+            <p v-else-if="dialog === 'dismiss'">El evento se marca como descartado y no se registra ningún movimiento.</p>
+          </div>
+          <q-btn flat round dense icon="close" aria-label="Cerrar" :disable="busy" @click="dialog = ''" />
+        </q-card-section>
+        <q-card-section>
+          <q-banner v-if="error" class="alert" role="alert" rounded>{{ error }}</q-banner>
+          <q-form v-if="dialog === 'link'" class="editor-form" @submit="linkDevice">
+            <q-input v-model="linkForm.name" outlined label="Nombre del dispositivo" maxlength="100" required />
+            <q-select v-model="linkForm.house" outlined :options="houseOptions" label="Casa" hint="Solo puedes vincular casas a las que tienes acceso" />
+            <q-btn type="submit" unelevated no-caps color="primary" label="Vincular" :loading="busy" />
+          </q-form>
+          <q-form v-else-if="dialog === 'unlink'" class="editor-form" @submit="unlinkDevice">
+            <p class="hint">¿Desconectar <strong>{{ unlinkTarget?.name }}</strong> ({{ unlinkTarget?.house_name }})?</p>
+            <q-btn type="submit" unelevated no-caps color="negative" label="Desconectar" :loading="busy" />
+          </q-form>
+          <q-form v-else-if="dialog === 'history'" class="editor-form" @submit="importHistory">
+            <q-input v-model="historyForm.from" outlined label="Desde (opcional)" type="date" />
+            <q-input v-model="historyForm.to" outlined label="Hasta (opcional)" type="date" />
+            <q-input v-model.number="historyForm.limit" outlined label="Máximo de mensajes" type="number" min="1" max="500" hint="Entre 1 y 500" />
+            <q-btn type="submit" unelevated no-caps color="primary" label="Importar" :loading="busy" />
+          </q-form>
+          <q-form v-else-if="dialog === 'confirm'" class="editor-form" @submit="confirmEvent">
+            <div class="event-summary">
+              <strong>{{ operationLabel(confirmForm.event?.operation) }}</strong>
+              <span v-if="confirmForm.event?.amount_cents !== null && confirmForm.event?.amount_cents !== undefined">{{ money(confirmForm.event.amount_cents, confirmForm.event.currency) }}</span>
+              <span class="hint">{{ confirmForm.event?.house_name }} · {{ confirmForm.event?.bank_code }} · recibido {{ formatDateTime(confirmForm.event?.sms_received_at) }}</span>
+            </div>
+            <q-radio v-model="confirmForm.kind" val="income" label="Ingreso" />
+            <q-radio v-model="confirmForm.kind" val="expense" label="Gasto" />
+            <q-select v-model="confirmForm.category" outlined :options="confirmCategories" label="Categoría" required />
+            <q-input v-model="confirmForm.description" outlined label="Descripción (opcional)" maxlength="150" hint="Si se deja vacía se usa la operación del SMS" />
+            <q-input v-model="confirmForm.occurredOn" outlined label="Fecha del movimiento" type="date" hint="Por defecto, la fecha local en que se recibió el SMS" />
+            <q-btn type="submit" unelevated no-caps color="primary" label="Confirmar y registrar" :loading="busy" />
+          </q-form>
+          <q-form v-else-if="dialog === 'dismiss'" class="editor-form" @submit="dismissEvent">
+            <q-input v-model="dismissForm.note" outlined label="Motivo (opcional)" maxlength="300" type="textarea" />
+            <q-btn type="submit" unelevated no-caps color="negative" label="Descartar evento" :loading="busy" />
+          </q-form>
+        </q-card-section>
+      </q-card>
+    </q-dialog>
+  </section>
+</template>
+
+<style scoped>
+.heading h1 { font-size: 23px; line-height: 1.3; letter-spacing: 0; color: #24354a; margin: 0; }
+.heading p, .panel-heading p, .editor-title p { color: #687285; line-height: 1.6; margin-top: 9px; }
+.alert, .success, .info { margin-top: 20px; background: #fff1f0; color: #a53535; }
+.success { background: #eaf9f1; color: #287954; }
+.info { background: #eef4fb; color: #33587a; }
+.panel { background: #fff; border: 1px solid #e6e9f0; border-radius: 14px; margin-top: 18px; padding: 20px; }
+.panel-heading { display: flex; align-items: start; justify-content: space-between; gap: 14px; }
+.panel-heading h2 { font-size: 16px; margin: 0; color: #24354a; }
+.device-row, .balance-row, .event-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid #eef0f4; flex-wrap: wrap; }
+.device-row:last-child, .balance-row:last-child, .event-row:last-child { border-bottom: 0; }
+.device-main, .balance-main, .event-main { display: flex; flex-direction: column; gap: 4px; min-width: 220px; flex: 1; }
+.device-main small, .balance-main small, .event-main small, .hint { color: #737d8d; font-size: 12px; }
+.event-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.event-amount { display: flex; flex-direction: column; align-items: end; gap: 3px; }
+.event-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.empty { padding: 24px 0; color: #687285; }
+.note { margin-top: 14px; }
+.status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 16px; }
+.status-cell { background: #f7f9fc; border: 1px solid #e6e9f0; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.status-cell span { color: #737d8d; font-size: 11px; font-weight: 700; letter-spacing: 0.4px; }
+.status-cell strong { font-size: 14px; color: #24354a; }
+.actions { display: flex; align-items: center; gap: 14px; margin-top: 16px; flex-wrap: wrap; }
+.editor { width: 460px; max-width: 95vw; border-radius: 16px; padding: 12px; }
+.editor-title { display: flex; justify-content: space-between; gap: 10px; }
+.editor h2 { font-size: 21px; font-weight: 800; margin: 0; }
+.editor-form { display: grid; gap: 17px; }
+.editor .alert { margin: 0 0 16px; }
+.event-summary { display: flex; flex-direction: column; gap: 4px; background: #f7f9fc; border-radius: 10px; padding: 12px 14px; }
+@media (max-width: 650px) { .panel-heading { flex-direction: column; } .event-amount { align-items: start; } }
+</style>

@@ -15,7 +15,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     }).await?;
     tx.schema().create("banking_sms_events", |table| {
         table.id();
-        table.foreign_id("device_id").constrained().cascade_on_delete();
+        table.foreign_id("device_id").references("banking_devices").cascade_on_delete();
         table.uuid("event_id");
         table.string("provider");
         table.string("source");
@@ -42,7 +42,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     }).await?;
     tx.schema().create("banking_balance_snapshots", |table| {
         table.id();
-        table.foreign_id("device_id").constrained().cascade_on_delete();
+        table.foreign_id("device_id").references("banking_devices").cascade_on_delete();
         table.foreign_id("event_id").nullable().references("banking_sms_events").null_on_delete();
         table.string("bank_code");
         table.string("card_last4").length(4).nullable();

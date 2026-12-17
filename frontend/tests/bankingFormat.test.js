@@ -35,8 +35,10 @@ test('status metadata falls back to a neutral label for unknown statuses', () =>
 })
 
 test('money renders cents with two decimals in Spanish locale', () => {
-  assert.equal(money(500000, 'CUP'), 'CUP 5.000,00')
-  assert.equal(money(150050, 'USD'), 'USD 1.500,50')
+  // El separador de miles depende de los datos ICU del runtime; se acepta con
+  // o sin agrupación, pero los decimales siempre son dos y con coma.
+  assert.match(money(500000, 'CUP'), /^CUP 5[.]?000,00$/)
+  assert.match(money(150050, 'USD'), /^USD 1[.]?500,50$/)
   assert.equal(money(0, 'CUP'), 'CUP 0,00')
 })
 
