@@ -112,6 +112,13 @@ Ruta de la APK (sin flavors):
 frontend\src-capacitor\android\app\build\outputs\apk\debug\app-debug.apk
 ```
 
+APK debug generada y verificada el 2026-12-17 (reproducible con los comandos
+de esta sección):
+
+```text
+SHA-256: 98D13EABBBFE28388E9D5893CD688295F66AEBA368D143ED1F22FD44553AB545
+```
+
 Verificación e instalación (teléfono con depuración USB o emulador):
 
 ```powershell
@@ -259,7 +266,14 @@ Ejecutadas en esta máquina (2026-12-17):
   sintéticos (plantillas, OTP/PIN/claves descartados, remitente exacto,
   decimales, formato desconocido).
 - **Compilación**: `vite build` correcto; `gradlew assembleDebug` correcto.
-- **Instalación en dispositivo real**: ver sección 6.
+- **Instalación en dispositivo real** (Samsung SM-A366U, Android 16): la APK
+  se instaló (`adb install -r`), arrancó sin fallos, la actividad quedó en
+  primer plano, la UI renderizó y el logcat confirmó el registro del plugin
+  (`Capacitor: Registering plugin instance: BankingSms`) sin errores de
+  JavaScript ni de áreas seguras.
+- **Flujo de desarrollo LAN**: backend en el PC + `vite --host 0.0.0.0`;
+  `http://IP-LAN:5173/api/session` respondió `{"user":null}` a través del
+  proxy de Vite (la ruta que usa la WebView con `server.url`).
 
 Pendientes de ejecución (requieren muestras reales o intervención manual):
 
