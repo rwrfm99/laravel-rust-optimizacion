@@ -39,8 +39,9 @@ async function api(path, options = {}) {
   const cookie = document.cookie.split('; ').find(x => x.startsWith('XSRF-TOKEN='))
   const token = cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : ''
   const response = await fetch(`${API_BASE}/api${path}`, { credentials: API_BASE ? 'include' : 'same-origin', ...options, headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token, ...options.headers } })
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error((data.errors && Object.values(data.errors).flat().join(' ')) || data.message || `No se pudo completar la operación (${response.status}).`)
+  const isJson = response.headers.get('content-type')?.toLowerCase().includes('application/json')
+  const data = isJson ? await response.json().catch(() => null) : null
+  if (!response.ok || !data) throw new Error((data?.errors && Object.values(data.errors).flat().join(' ')) || data?.message || 'No se pudo conectar con la API. Comprueba la URL del servidor y vuelve a intentarlo.')
   return data
 }
 async function run(action) {
@@ -55,7 +56,13 @@ async function refresh() {
 async function admin() { page.value = 'admin'; await run(refresh) }
 function navigate(target) { if (target === 'admin') void admin(); else page.value = target; if ($q.screen.lt.md) drawer.value = false }
 async function signIn() { await run(async () => {
-  user.value = (await api('/session', { method: 'POST', body: JSON.stringify(login) })).user
+  const result = await api('/session', { method: 'POST', body: JSON.stringify(login) })
+  // Evita mostrar éxito cuando el WebView responde con su página local en vez
+  // de la API o cuando el backend no devuelve una sesión autenticada.
+  const authenticatedUser = result.user ?? (await api('/session')).user
+  if (!authenticatedUser?.id) throw new Error('La sesión no quedó activa. Comprueba la conexión con el servidor e inténtalo de nuevo.')
+  user.value = authenticatedUser
+  page.value = 'inicio'
   login.password = ''; dialog.value = ''; notice.value = 'Sesión iniciada correctamente.'
 }) }
 async function signOut() { await run(async () => {

@@ -202,8 +202,9 @@ async fn similar_operations_are_flagged_for_review_without_merging(app: Applicat
         .await
         .assert_accepted();
     assert_eq!(BankingSmsEvent::query().count().await?, 2);
-    let first = BankingSmsEvent::find_or_fail(1).await?;
-    let second = BankingSmsEvent::find_or_fail(2).await?;
+    let events = BankingSmsEvent::query().order_by(BankingSmsEvent::id.asc()).get().await?;
+    let first = &events[0];
+    let second = &events[1];
     assert_eq!(first.review_note, None);
     assert_eq!(
         second.review_note.as_deref(),

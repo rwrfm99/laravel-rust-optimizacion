@@ -33,7 +33,7 @@ pub struct DismissBankingEvent {
 
 pub async fn confirm(
     auth: Authenticated<User>,
-    mut event: BankingSmsEvent,
+    event: BankingSmsEvent,
     Valid(form): Valid<ConfirmBankingEvent>,
 ) -> laravel::Result<Json<Value>> {
     let device = authorized_device(&auth, &event).await?;
@@ -59,6 +59,10 @@ pub async fn confirm(
         .unwrap_or_else(|| event.occurred_at.unwrap_or(event.sms_received_at).format("%Y-%m-%d"));
     validate_occurred_on(&occurred_on)?;
     db::transaction(async |_| {
+        let event_id = event.id;
+        let mut event = db::query!("SELECT * FROM banking_sms_events WHERE id = {event_id} FOR UPDATE")
+            .select_one_as::<BankingSmsEvent>().await?.or_abort(404)?;
+        if event.status != "pending_review" { invalid!(event => "Este evento ya fue revisado."); }
         let house = currency_settings::lock_house(house.id).await?;
         let quote = currency_settings::quote(&house, &event.currency, amount_cents, &occurred_on, true).await?;
         let transaction = create!(Transaction {
@@ -94,7 +98,7 @@ pub async fn confirm(
 
 pub async fn dismiss(
     auth: Authenticated<User>,
-    mut event: BankingSmsEvent,
+    event: BankingSmsEvent,
     Valid(form): Valid<DismissBankingEvent>,
 ) -> laravel::Result<Json<Value>> {
     let device = authorized_device(&auth, &event).await?;
@@ -103,6 +107,11 @@ pub async fn dismiss(
     if event.status != "pending_review" {
         invalid!(event => "Este evento ya fue revisado.");
     }
+    db::transaction(async |_| {
+    let event_id = event.id;
+    let mut event = db::query!("SELECT * FROM banking_sms_events WHERE id = {event_id} FOR UPDATE")
+        .select_one_as::<BankingSmsEvent>().await?.or_abort(404)?;
+    if event.status != "pending_review" { invalid!(event => "Este evento ya fue revisado."); }
     update!(event {
         status: "rejected",
         reviewed_by: Some(auth.id),
@@ -111,6 +120,7 @@ pub async fn dismiss(
     })
     .await?;
     Ok(Json(json!({ "event": json!(event) })))
+    }).await
 }
 
 async fn authorized_device(auth: &User, event: &BankingSmsEvent) -> laravel::Result<BankingDevice> {

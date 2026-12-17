@@ -58,9 +58,14 @@ async function openLink() {
 }
 async function linkDevice() { await run(async () => {
   const data = await props.api('/banking/devices', { method: 'POST', body: JSON.stringify({ name: linkForm.name, house_id: linkForm.house?.id ?? null }) })
-  dialog.value = ''
   // El token viaja cifrado al plugin nativo; nunca se muestra en pantalla.
-  await configureBankingSms({ apiBaseUrl: bankingSmsApiBaseUrl(), deviceId: data.device.id, token: data.token })
+  try { await configureBankingSms({ apiBaseUrl: bankingSmsApiBaseUrl(), deviceId: data.device.id, token: data.token }) }
+  catch (e) {
+    try { await props.api(`/banking/devices/${data.device.id}`, { method: 'DELETE' }) }
+    catch { throw new Error('No se pudo configurar el teléfono ni revocar el dispositivo creado. Revócalo desde la lista de dispositivos.') }
+    throw new Error('No se pudo configurar el teléfono; se revocó el dispositivo creado. Inténtalo de nuevo.')
+  }
+  dialog.value = ''
   notice.value = 'Dispositivo vinculado y configurado en este teléfono.'
   await load(); await refreshSmsStatus()
 }) }
@@ -98,7 +103,7 @@ async function openConfirm(event) {
   await run(async () => {
     if (!catalog.value.length) catalog.value = (await props.api('/catalog')).categories
     const kind = event.operation === 'transfer_received' || event.operation === 'refund' ? 'income' : 'expense'
-    Object.assign(confirmForm, { event, kind, category: null, description: '', occurredOn: localDateFromIso(event.sms_received_at) || '' })
+    Object.assign(confirmForm, { event, kind, category: null, description: '', occurredOn: localDateFromIso(event.occurred_at) || '' })
     error.value = ''; dialog.value = 'confirm'
   })
 }
@@ -262,7 +267,7 @@ async function dismissEvent() { await run(async () => {
             <q-radio v-model="confirmForm.kind" val="expense" label="Gasto" />
             <q-select v-model="confirmForm.category" outlined :options="confirmCategories" label="Categoría" required />
             <q-input v-model="confirmForm.description" outlined label="Descripción (opcional)" maxlength="150" hint="Si se deja vacía se usa la operación del SMS" />
-            <q-input v-model="confirmForm.occurredOn" outlined label="Fecha del movimiento" type="date" hint="Por defecto, la fecha local en que se recibió el SMS" />
+            <q-input v-model="confirmForm.occurredOn" outlined label="Fecha del movimiento" type="date" hint="Indica la fecha de la operación; la recepción del SMS puede ser posterior." required />
             <q-btn type="submit" unelevated no-caps color="primary" label="Confirmar y registrar" :loading="busy" />
           </q-form>
           <q-form v-else-if="dialog === 'dismiss'" class="editor-form" @submit="dismissEvent">

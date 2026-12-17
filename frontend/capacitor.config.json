@@ -2,6 +2,9 @@
   "appId": "com.economiafamiliar.app",
   "appName": "Economí Familiar",
   "webDir": "dist",
+  "server": {
+    "androidScheme": "http"
+  },
   "android": {
     "path": "src-capacitor/android"
   }

@@ -8,10 +8,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
-        android:usesCleartextTraffic="true">
-        <!-- usesCleartextTraffic: permite el backend HTTP local/lan de desarrollo.
-             Para distribución real use HTTPS y elimine este atributo.
-             allowBackup=false: la cola cifrada de eventos bancarios no se copia. -->
+        android:usesCleartextTraffic="${allowCleartext}">
+        <!-- La cola cifrada de eventos bancarios no se copia en respaldos. -->
 
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"

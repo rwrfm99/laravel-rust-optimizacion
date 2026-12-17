@@ -20,7 +20,9 @@ pub async fn suggestion(auth: Authenticated<User>, request: Request) -> laravel:
         if house.currency != "CUP" || !["USD", "EUR"].contains(&currency.as_str()) {
             laravel::validation::invalid!(currency => "elTOQUE requiere CUP como moneda base y USD o EUR como secundaria.");
         }
-        let token = std::env::var("ELTOQUE_API_KEY").ok().filter(|v| !v.trim().is_empty()).ok_or_else(|| laravel::abort(503))?;
+        let app_config = laravel::config();
+        let config = app_config.section::<crate::config::services::ElToque>();
+        let token = config.api_key.as_deref().filter(|v| !v.trim().is_empty()).ok_or_else(|| laravel::abort(503))?;
         let response = laravel::http::client::get("https://tasas.eltoque.com/v1/trmi").token(token.trim()).await.map_err(|_| laravel::abort(502))?;
         if response.status() == 401 { laravel::validation::invalid!(currency => "elTOQUE rechazó la credencial configurada en el servidor."); }
         if !response.successful() { return Err(laravel::abort(502)); }
