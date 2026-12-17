@@ -1,3 +1,4 @@
+mod banking;
 mod debt;
 mod finance;
 mod financing;
@@ -7,6 +8,7 @@ mod plan_line;
 mod role;
 mod user;
 
+pub use banking::{BANKING_SMS_WRITE, BankingBalanceSnapshot, BankingDevice, BankingSmsEvent};
 pub use debt::{Debt, DebtPayment};
 pub use finance::{Budget, House, HouseMembership, Transaction, HouseCurrency, HouseExchangeRate, TransactionEquivalent};
 pub use financing::{Financing, FinancingPayment};

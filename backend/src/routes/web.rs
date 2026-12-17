@@ -1,15 +1,35 @@
+use crate::http::guards::BankingDeviceTokens;
 use crate::http::handlers::{
-    budgets, catalog, categories, countries, currencies, debt_payments, debts, elements, house_memberships, houses,
-    loan_payments, loans, plan_lines, roles, sessions, transactions, users, financings, financing_payments,
-    currency_settings,
+    banking_balances, banking_devices, banking_event_reviews, banking_sms_events, budgets, catalog, categories,
+    countries, currencies, debt_payments, debts, elements, house_memberships, houses, loan_payments, loans,
+    plan_lines, roles, sessions, transactions, users, financings, financing_payments, currency_settings,
 };
 use laravel::auth::Authenticate;
+use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
 pub fn routes(route: &mut Router) {
     route.get("/api/session", sessions::show);
     route.post("/api/session", sessions::store);
+    route
+        .post("/api/banking/sms/events", banking_sms_events::store)
+        .middleware(Authenticate::via::<BankingDeviceTokens>())
+        .middleware(Throttle::per_minute(60).bucket("banking-ingest"))
+        .without_middleware::<PreventRequestForgery>();
     route.middleware(Authenticate).group(|route| {
+        route.get("/api/banking/devices", banking_devices::index);
+        route.post("/api/banking/devices", banking_devices::store);
+        route.delete("/api/banking/devices/{device}", banking_devices::destroy);
+        route.get("/api/banking/sms/events", banking_sms_events::index);
+        route.get("/api/banking/sms/balances", banking_balances::index);
+        route.post(
+            "/api/banking/sms/events/{event}/confirm",
+            banking_event_reviews::confirm,
+        );
+        route.post(
+            "/api/banking/sms/events/{event}/dismiss",
+            banking_event_reviews::dismiss,
+        );
         route.delete("/api/session", sessions::destroy);
         route.get("/api/catalog", catalog::index);
         route.post("/api/categories", categories::store);

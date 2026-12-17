@@ -1,0 +1,8 @@
+{
+  "appId": "com.economiafamiliar.app",
+  "appName": "Economí Familiar",
+  "webDir": "dist",
+  "android": {
+    "path": "src-capacitor/android"
+  }
+}
