@@ -27,6 +27,7 @@ pub fn routes(route: &mut Router) {
         route.get("/api/houses/{house}/transactions", transactions::index);
         route.put("/api/houses/{house}/currency-settings", currency_settings::update);
         route.get("/api/houses/{house}/exchange-rates", currency_settings::index);
+        route.get("/api/houses/{house}/exchange-rate-suggestions/{currency}", currency_settings::suggestion);
         route.post("/api/houses/{house}/exchange-rates", currency_settings::store);
         route.post("/api/houses/{house}/transactions", transactions::store);
         route.put("/api/houses/{house}/transactions/{transaction}", transactions::update);

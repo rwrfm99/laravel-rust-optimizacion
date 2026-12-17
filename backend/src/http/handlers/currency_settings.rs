@@ -9,6 +9,42 @@ use serde_json::{Value, json};
 
 pub const SCALE: i64 = 100_000_000;
 
+pub async fn suggestion(auth: Authenticated<User>, request: Request) -> laravel::Result<Json<Value>> {
+    let house: House = request.model("house").await?;
+    houses::authorize(&auth, &house).await?;
+    let currency = request.route("currency").unwrap_or_default().to_ascii_uppercase();
+    if !valid_currency(&currency) || currency == house.currency || !currencies(&house).await?.contains(&currency) {
+        laravel::validation::invalid!(currency => "Selecciona una moneda secundaria habilitada.");
+    }
+    if house.country_code.as_deref() == Some("CU") {
+        if house.currency != "CUP" || !["USD", "EUR"].contains(&currency.as_str()) {
+            laravel::validation::invalid!(currency => "elTOQUE requiere CUP como moneda base y USD o EUR como secundaria.");
+        }
+        let token = std::env::var("ELTOQUE_API_KEY").ok().filter(|v| !v.trim().is_empty()).ok_or_else(|| laravel::abort(503))?;
+        let response = laravel::http::client::get("https://tasas.eltoque.com/v1/trmi").token(token.trim()).await.map_err(|_| laravel::abort(502))?;
+        if response.status() == 401 { laravel::validation::invalid!(currency => "elTOQUE rechazó la credencial configurada en el servidor."); }
+        if !response.successful() { return Err(laravel::abort(502)); }
+        let data: Value = response.json().map_err(|_| laravel::abort(502))?;
+        // elTOQUE devuelve el euro bajo la clave "ECU".
+        let eltoque_key = if currency == "EUR" { "ECU" } else { &currency };
+        let rate = data["tasas"][eltoque_key].as_f64().filter(|v| v.is_finite() && *v > 0.0).ok_or_else(|| laravel::abort(502))?;
+        let scaled = (rate * SCALE as f64).round();
+        if !(1.0..=100_000_000_000_000.0).contains(&scaled) { return Err(laravel::abort(502)); }
+        let date = data["date"].as_str().filter(|v| v.len() == 10 && v.as_bytes()[4] == b'-' && v.as_bytes()[7] == b'-').ok_or_else(|| laravel::abort(502))?;
+        return Ok(Json(json!({ "suggestion": { "currency": currency, "base": "CUP", "rate_scaled": scaled as i64, "effective_on": date, "source": "elTOQUE" } })));
+    }
+    if currency == "CUP" || house.currency == "CUP" { laravel::validation::invalid!(currency => "Para esta ubicación no hay un proveedor configurado para CUP."); }
+    let url = format!("https://api.frankfurter.dev/v2/rate/{currency}/{}", house.currency);
+    let response = laravel::http::client::get(&url).await.map_err(|_| laravel::abort(502))?;
+    if !response.successful() { return Err(laravel::abort(502)); }
+    let data: Value = response.json().map_err(|_| laravel::abort(502))?;
+    let rate = data["rate"].as_f64().filter(|v| v.is_finite() && *v > 0.0).ok_or_else(|| laravel::abort(502))?;
+    let scaled = (rate * SCALE as f64).round();
+    if data["base"].as_str() != Some(currency.as_str()) || data["quote"].as_str() != Some(house.currency.as_str()) || !(1.0..=100_000_000_000_000.0).contains(&scaled) { return Err(laravel::abort(502)); }
+    let date = data["date"].as_str().filter(|v| v.len() == 10).ok_or_else(|| laravel::abort(502))?;
+    Ok(Json(json!({ "suggestion": { "currency": currency, "base": house.currency, "rate_scaled": scaled as i64, "effective_on": date, "source": "Frankfurter" } })))
+}
+
 #[laravel::input]
 pub struct SettingsInput { multicurrency: bool, currencies: Vec<String> }
 impl ValidatesRequest for SettingsInput {

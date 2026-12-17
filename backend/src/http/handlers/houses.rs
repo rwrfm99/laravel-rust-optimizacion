@@ -13,6 +13,7 @@ pub struct NewHouse {
     name: String,
     #[validate(required, min_length(3), max_length(3))]
     currency: String,
+    country_code: Option<String>,
 }
 
 #[laravel::input]
@@ -48,13 +49,18 @@ pub async fn index(auth: Authenticated<User>) -> laravel::Result<Json<Value>> {
 
 pub async fn store(auth: Authenticated<User>, Valid(form): Valid<NewHouse>) -> laravel::Result<Json<Value>> {
     auth.authorize(UserPolicy::administer, ()).await?;
-    let currency = form.currency.to_uppercase();
+    let country_code = form.country_code.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_ascii_uppercase);
+    let currency = if let Some(code) = &country_code {
+        let country = Country::query().filter(Country::code.eq(code)).first().await?.or_abort(422)?;
+        country.local_currency.unwrap_or_else(|| form.currency.to_uppercase())
+    } else { form.currency.to_uppercase() };
     if !currency.bytes().all(|c| c.is_ascii_uppercase()) {
         laravel::validation::invalid!(currency => "Usa un código de moneda de tres letras.");
     }
     let house = create!(House {
         name: &form.name,
-        currency: &currency
+        currency: &currency,
+        country_code: country_code.as_deref()
     })
     .await?;
     Ok(Json(json!({ "house": currency_settings::house_json(&house).await? })))

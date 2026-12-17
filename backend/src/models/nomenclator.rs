@@ -23,4 +23,6 @@ pub struct Country {
     pub id: u64,
     pub code: String,
     pub name: String,
+    #[default]
+    pub local_currency: Option<String>,
 }

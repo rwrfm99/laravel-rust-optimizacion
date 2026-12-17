@@ -127,8 +127,8 @@ pub async fn destroy(auth: Authenticated<User>, request: Request) -> laravel::Re
             .await?
             .or_abort(404)?;
         let transaction_id = payment.transaction_id;
-        movement.delete().await?;
         payment.delete().await?;
+        movement.delete().await?;
         Ok(Json(json!({ "deleted": true, "transaction_id": transaction_id })))
     })
     .await

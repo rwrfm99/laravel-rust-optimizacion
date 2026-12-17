@@ -4,6 +4,38 @@ use laravel::testing::prelude::*;
 use serde_json::json;
 
 #[laravel::test]
+async fn frankfurter_suggestion_uses_secondary_to_base_and_respects_house_access(app: Application) -> laravel::Result<()> {
+    let admin = create!(User { name: "Admin", email: "fx-suggest@example.com", password: "password", role: "admin" }).await?;
+    let outsider = User::factory().create().await?;
+    let house = create!(House { name: "Casa", currency: "EUR" }).await?;
+    let settings = format!("/api/houses/{}/currency-settings", house.id);
+    app.put(&settings).acting_as(&admin).json(json!({"multicurrency":true,"currencies":["EUR","USD"]})).await.assert_ok();
+    let http = laravel::http::client::fake().with("api.frankfurter.dev/v2/rate/USD/EUR", json!({"date":"2026-12-17","base":"USD","quote":"EUR","rate":0.9}));
+    let path = format!("/api/houses/{}/exchange-rate-suggestions/USD", house.id);
+    app.get(&path).acting_as(&outsider).await.assert_not_found();
+    app.get(&path).acting_as(&admin).await.assert_ok().assert_json(json!({"suggestion":{"currency":"USD","base":"EUR","rate_scaled":90000000,"effective_on":"2026-12-17","source":"Frankfurter"}}));
+    drop(http);
+    Ok(())
+}
+
+#[laravel::test]
+async fn eltoque_suggestion_requires_a_server_key_and_reads_the_ecu_key(app: Application) -> laravel::Result<()> {
+    let admin = create!(User { name: "Admin", email: "fx-cu@example.com", password: "password", role: "admin" }).await?;
+    let house = create!(House { name: "Casa Cuba", currency: "CUP", country_code: Some("CU") }).await?;
+    let settings = format!("/api/houses/{}/currency-settings", house.id);
+    app.put(&settings).acting_as(&admin).json(json!({"multicurrency":true,"currencies":["CUP","USD","EUR"]})).await.assert_ok();
+    let path = format!("/api/houses/{}/exchange-rate-suggestions/EUR", house.id);
+    unsafe { std::env::remove_var("ELTOQUE_API_KEY"); }
+    app.get(&path).acting_as(&admin).await.assert_status(503);
+    unsafe { std::env::set_var("ELTOQUE_API_KEY", "clave-de-prueba"); }
+    let http = laravel::http::client::fake().with("tasas.eltoque.com/v1/trmi", json!({"date":"2026-12-17","hour":10,"minutes":30,"seconds":0,"tasas":{"USD":442.0,"ECU":500.0}}));
+    app.get(&path).acting_as(&admin).await.assert_ok().assert_json(json!({"suggestion":{"currency":"EUR","base":"CUP","rate_scaled":50000000000i64,"effective_on":"2026-12-17","source":"elTOQUE"}}));
+    drop(http);
+    unsafe { std::env::remove_var("ELTOQUE_API_KEY"); }
+    Ok(())
+}
+
+#[laravel::test]
 async fn snapshots_preserve_original_and_historical_conversions(app: Application) -> laravel::Result<()> {
     let admin = create!(User { name: "Admin", email: "fx-admin@example.com", password: "password", role: "admin" }).await?;
     let member = User::factory().create().await?;

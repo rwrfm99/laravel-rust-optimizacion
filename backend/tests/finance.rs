@@ -4,6 +4,19 @@ use laravel::testing::prelude::*;
 use serde_json::json;
 
 #[laravel::test]
+async fn house_currency_follows_configured_country_or_manual_fallback(app: Application) -> laravel::Result<()> {
+    let admin = create!(User { name: "Admin de casas", email: "houses-currency@example.com", password: "password", role: "admin" }).await?;
+    app.post("/api/houses").acting_as(&admin).json(json!({"name":"España", "country_code":"ES", "currency":"USD"})).await
+        .assert_ok().assert_json(json!({"house":{"country_code":"ES", "currency":"EUR"}}));
+    app.post("/api/houses").acting_as(&admin).json(json!({"name":"Cuba", "country_code":"CU", "currency":"USD"})).await
+        .assert_ok().assert_json(json!({"house":{"country_code":"CU", "currency":"CUP"}}));
+    app.post("/api/houses").acting_as(&admin).json(json!({"name":"Reino Unido", "country_code":"GB", "currency":"GBP"})).await
+        .assert_ok().assert_json(json!({"house":{"country_code":"GB", "currency":"GBP"}}));
+    app.post("/api/houses").acting_as(&admin).json(json!({"name":"Incompatible", "country_code":"GB", "currency":"12!"})).await.assert_unprocessable();
+    Ok(())
+}
+
+#[laravel::test]
 async fn house_access_is_enforced_on_reads_and_writes(app: Application) -> laravel::Result<()> {
     let admin = create!(User {
         name: "Admin",

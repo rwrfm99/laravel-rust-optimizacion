@@ -29,7 +29,8 @@ const busy = ref(false), error = ref(''), message = ref(''), dialog = ref('')
 const loadingHouses = ref(true), housesLoaded = ref(false), loadingHouse = ref(false), houseReady = ref(false), houseError = ref('')
 let houseLoadVersion = 0
 let movementVersion = 0
-const houseForm = reactive({ name: '', currency: 'USD' })
+const houseForm = reactive({ name: '', currency: '', country_code: null })
+const houseCountry = computed(() => countries.value.find(c => c.code === houseForm.country_code))
 const selectedMovement = ref(null)
 const planLines = ref([])
 const dialogTitle = computed(() => {
@@ -100,7 +101,7 @@ async function loadInitial() {
   finally { loadingHouses.value = false }
 }
 async function createHouse() { await run(async () => {
-  const data = await props.api('/houses', { method: 'POST', body: JSON.stringify(houseForm) })
+  const data = await props.api('/houses', { method: 'POST', body: JSON.stringify({ ...houseForm, currency: houseCountry.value?.local_currency || houseForm.currency }) })
   await loadHouses(); selected.value = data.house.id; houseForm.name = ''; dialog.value = ''; message.value = 'Casa creada.'
 }) }
 async function saveMovement(payload, tracking = null) {
@@ -208,7 +209,7 @@ onMounted(loadInitial)
         @payment-saved="updateTransaction" @payment-removed="removeTransaction"
         @debt-removed="unlinkDebt" @loan-removed="unlinkLoan" />
       <Financings v-if="section === 'financiamientos'" :api="api" :house="activeHouse" :catalog="catalog" @payment-saved="updateTransaction" @payment-removed="removeTransaction" />
-      <HouseProfile v-show="section === 'casas'" :house="activeHouse" :countries="countries" :api="api" :is-admin="isAdmin" @updated="updateHouse" />
+      <HouseProfile v-if="section === 'casas'" :house="activeHouse" :countries="countries" :api="api" :is-admin="isAdmin" @updated="updateHouse" />
       <ElectricityEstimate v-show="section === 'casas'" :house="activeHouse" />
       <div v-show="section === 'movimientos'" class="table-card">
         <div class="table-heading">
@@ -275,7 +276,9 @@ onMounted(loadInitial)
           <q-banner v-if="error" class="dialog-error" role="alert" rounded>{{ error }}</q-banner>
           <q-form v-if="dialog === 'house'" class="form-stack" @submit="createHouse">
             <label>Nombre<q-input aria-label="Nombre de la casa" v-model="houseForm.name" outlined maxlength="100" required /></label>
-            <label>Moneda (código de tres letras)<q-input aria-label="Moneda" v-model="houseForm.currency" outlined maxlength="3" required hint="Por ejemplo: USD, VES o EUR" /></label>
+            <q-select v-model="houseForm.country_code" :options="countries.map(c => ({ label: c.name, value: c.code }))" emit-value map-options outlined label="País de residencia" :rules="[value => !!value || 'Selecciona un país']" hint="La selección automática de moneda está disponible para España y Cuba." />
+            <q-input v-if="houseCountry?.local_currency" :model-value="houseCountry.local_currency" outlined readonly label="Moneda local principal" hint="Se determina según el país seleccionado." />
+            <q-input v-else v-model="houseForm.currency" outlined maxlength="3" label="Código de moneda local" hint="Introduce el código de tres letras de la moneda local." :rules="[value => /^[a-zA-Z]{3}$/.test(value || '') || 'Introduce un código de tres letras']" />
             <q-btn type="submit" unelevated no-caps class="primary-button" label="Crear casa" :loading="busy" />
           </q-form>
           <MovementForm v-else-if="dialog === 'movement'" :transaction="selectedMovement" :house="activeHouse"
