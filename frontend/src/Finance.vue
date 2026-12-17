@@ -9,6 +9,7 @@ import Loans from './Loans.vue'
 import Financings from './Financings.vue'
 import LoanReminders from './LoanReminders.vue'
 import FloatingMovement from './FloatingMovement.vue'
+import { currencyFlag } from './currencies.js'
 
 const props = defineProps({ api: { type: Function, required: true }, isAdmin: Boolean, userId: { type: [String, Number], required: true }, section: { type: String, default: 'inicio' } })
 const emit = defineEmits(['show-debts', 'show-loans', 'show-financings'])
@@ -32,7 +33,7 @@ let houseLoadVersion = 0
 let movementVersion = 0
 const houseForm = reactive({ name: '', currency: '', country_code: null })
 const houseCountry = computed(() => countries.value.find(c => c.code === houseForm.country_code))
-const currencyOptions = computed(() => currencyCatalog.value.map(c => ({ label: `${c.code} — ${c.name}`, value: c.code })))
+const currencyOptions = computed(() => currencyCatalog.value.map(c => ({ label: `${c.code} — ${c.name}`, value: c.code, flag: currencyFlag(c.code) })))
 const selectedMovement = ref(null)
 const planLines = ref([])
 const dialogTitle = computed(() => {
@@ -279,8 +280,8 @@ onMounted(loadInitial)
           <q-form v-if="dialog === 'house'" class="form-stack" @submit="createHouse">
             <label>Nombre<q-input aria-label="Nombre de la casa" v-model="houseForm.name" outlined maxlength="100" required /></label>
             <q-select v-model="houseForm.country_code" :options="countries.map(c => ({ label: c.name, value: c.code }))" emit-value map-options outlined label="País de residencia" :rules="[value => !!value || 'Selecciona un país']" hint="La selección automática de moneda está disponible para España y Cuba." />
-            <q-input v-if="houseCountry?.local_currency" :model-value="houseCountry.local_currency" outlined readonly label="Moneda local principal" hint="Se determina según el país seleccionado." />
-            <q-select v-else v-model="houseForm.currency" :options="currencyOptions" emit-value map-options outlined label="Moneda local" :rules="[value => !!value || 'Selecciona una moneda']" hint="Solo se pueden usar monedas registradas en Nomencladores → Monedas." />
+            <q-input v-if="houseCountry?.local_currency" :model-value="houseCountry.local_currency" outlined readonly label="Moneda local principal" hint="Se determina según el país seleccionado."><template v-if="currencyFlag(houseCountry.local_currency)" #prepend><img :src="currencyFlag(houseCountry.local_currency)" class="flag-input" alt="" /></template></q-input>
+            <q-select v-else v-model="houseForm.currency" :options="currencyOptions" emit-value map-options outlined label="Moneda local" :rules="[value => !!value || 'Selecciona una moneda']" hint="Solo se pueden usar monedas registradas en Nomencladores → Monedas."><template #option="scope"><q-item v-bind="scope.itemProps"><q-item-section v-if="scope.opt.flag" avatar><img :src="scope.opt.flag" class="flag-option" alt="" /></q-item-section><q-item-section>{{ scope.opt.label }}</q-item-section></q-item></template></q-select>
             <q-btn type="submit" unelevated no-caps class="primary-button" label="Crear casa" :loading="busy" />
           </q-form>
           <MovementForm v-else-if="dialog === 'movement'" :transaction="selectedMovement" :house="activeHouse"
@@ -326,5 +327,5 @@ onMounted(loadInitial)
 </style>
 
 <style scoped>
-.catalog-groups{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:0 27px 24px}.catalog-groups h3{font-size:13px;line-height:1.4;font-weight:700;margin:0 0 8px;color:#555f76}.catalog-elements{padding:5px 8px 12px 38px}.catalog-elements .q-chip{background:#f3f4fb;color:#495375}.catalog-icon{color:#5d69cb}@media(max-width:650px){.catalog-groups{grid-template-columns:1fr}}
+.catalog-groups{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:0 27px 24px}.catalog-groups h3{font-size:13px;line-height:1.4;font-weight:700;margin:0 0 8px;color:#555f76}.catalog-elements{padding:5px 8px 12px 38px}.catalog-elements .q-chip{background:#f3f4fb;color:#495375}.catalog-icon{color:#5d69cb}@media(max-width:650px){.catalog-groups{grid-template-columns:1fr}}.flag-input{width:24px;height:16px;border-radius:2px;display:block}.flag-option{width:22px;height:15px;border-radius:2px;display:block}
 </style>
