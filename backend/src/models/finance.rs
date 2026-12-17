@@ -6,6 +6,8 @@ pub struct House {
     pub id: u64,
     pub name: String,
     pub currency: String,
+    #[default]
+    pub multicurrency: Option<bool>,
     pub occupants: Option<i32>,
     pub location_label: Option<String>,
     pub country_code: Option<String>,
@@ -35,7 +37,47 @@ pub struct Transaction {
     #[default]
     pub element_key: Option<String>,
     pub amount_cents: i64,
+    #[default]
+    pub original_currency: Option<String>,
+    #[default]
+    pub original_amount_cents: Option<i64>,
+    #[default]
+    pub exchange_rate_scaled: Option<i64>,
+    #[default]
+    pub exchange_rate_on: Option<String>,
     pub occurred_on: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+#[model]
+pub struct HouseCurrency {
+    pub id: u64,
+    pub house_id: u64,
+    pub currency: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+#[model]
+pub struct HouseExchangeRate {
+    pub id: u64,
+    pub house_id: u64,
+    pub currency: String,
+    pub effective_on: String,
+    pub rate_scaled: i64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+#[model]
+pub struct TransactionEquivalent {
+    pub id: u64,
+    pub transaction_id: u64,
+    pub currency: String,
+    pub amount_cents: i64,
+    pub rate_scaled: i64,
+    pub effective_on: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

@@ -54,6 +54,7 @@ pub async fn store(auth: Authenticated<User>, form: ValidRequest<PaymentInput>) 
             occurred_on: &form.paid_on,
         })
         .await?;
+        let expense = super::currency_settings::capture_base(expense).await?;
         let payment = create!(DebtPayment {
             debt_id: debt.id,
             transaction_id: expense.id,

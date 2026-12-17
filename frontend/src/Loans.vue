@@ -21,6 +21,10 @@ const loading = ref(true), busy = ref(false), error = ref(''), dialogError = ref
 const dialog = ref(''), selected = ref(null)
 const selectedPayment = ref(null)
 const payment = reactive({ amount: '', paid_on: '', notes: '' })
+const paymentReprices = computed(() => {
+  if (!props.house.multicurrency || !selectedPayment.value) return false
+  try { return parseCents(payment.amount) !== selectedPayment.value.amount_cents || payment.paid_on !== selectedPayment.value.paid_on } catch { return false }
+})
 const details = reactive({ person: '', amount: '', occurred_on: '', due_on: '', notes: '', monthly: '' })
 let version = 0
 
@@ -295,6 +299,7 @@ watch(path, () => {
               aria-label="Importe del abono" required :disable="busy" hint="Hasta dos decimales" />
             <q-input v-model="payment.paid_on" outlined type="date" label="Fecha del abono" aria-label="Fecha del abono"
               :min="selected.occurred_on" :max="localDate()" stack-label required :disable="busy" />
+            <q-banner v-if="paymentReprices" rounded>Al guardar, las equivalencias del movimiento se recalcularán con las tasas vigentes en la fecha indicada.</q-banner>
             <q-input v-model="payment.notes" outlined autogrow label="Notas (opcional)" aria-label="Notas" maxlength="500" :disable="busy" />
             <q-btn type="submit" unelevated no-caps color="primary" :label="selectedPayment ? 'Guardar cambios' : 'Guardar abono'" :loading="busy" />
           </q-form>

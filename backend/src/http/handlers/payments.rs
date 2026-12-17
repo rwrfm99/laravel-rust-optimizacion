@@ -1,4 +1,4 @@
-use crate::http::handlers::houses;
+use crate::http::handlers::{currency_settings, houses};
 use crate::models::Transaction;
 use laravel::db;
 use laravel::model::update;
@@ -27,12 +27,14 @@ impl PaymentInput {
         mut movement: Transaction,
         description: &str,
     ) -> laravel::Result<Transaction> {
+        let changed = movement.amount_cents != amount_cents || movement.occurred_on != paid_on;
         update!(movement {
             amount_cents,
             occurred_on: paid_on,
             description,
         })
         .await?;
+        if changed { movement = currency_settings::capture_base(movement).await?; }
         Ok(movement)
     }
 }

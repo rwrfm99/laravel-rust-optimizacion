@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { PLAN_GROUPS, annualPlan, financingPlan, monthlyActuals, parseCents, planCategories, summarizePlan } from './financialPlan.js'
 import DailyCashChart from './DailyCashChart.vue'
+import CurrencySummary from './CurrencySummary.vue'
 
 const props = defineProps({
   api: { type: Function, required: true },
@@ -184,6 +185,7 @@ onMounted(() => { void load(); void loadDebts(); void loadFinancings() })
       <p v-if="financings.some(item => item.monthly_payment_cents && item.currency === house.currency)" class="comparison-note">Las cuotas de financiamiento son una estimación que comienza en el mes de adquisición; el calendario real puede ser distinto. Revisa los conceptos manuales para no presupuestar dos veces la misma cuota.</p>
       <div v-if="hasPlan" class="plan-stats first-stats"><article><span>Ingresos previstos</span><strong>{{ money(summary.income) }}</strong><small>Por mes</small></article><article><span>Gastos previstos</span><strong>{{ money(summary.expenses) }}</strong><small>Sin la reserva de ahorro</small></article><article><span>Reserva de ahorro</span><strong>{{ money(summary.savings) }}</strong><small>Objetivo mensual</small></article><article class="featured"><span>Balance libre previsto</span><strong>{{ money(summary.balance) }}</strong><small>Después de reservar el ahorro</small></article></div>
       <DailyCashChart v-if="section === 'inicio'" :transactions="transactions" :month="month" :currency="money" />
+      <CurrencySummary v-if="section === 'inicio'" :house="house" :transactions="transactions" :month="month" />
       <slot v-if="section === 'inicio'" name="after-panorama" />
       <template v-if="!hasPlan"><div class="plan-empty"><q-icon name="edit_calendar" size="28px" /><div><strong>{{ section === 'inicio' ? 'Sin datos previstos para este mes' : 'Empieza con tu primer concepto' }}</strong><p>{{ section === 'inicio' ? 'Los indicadores previstos aparecerán cuando exista un plan para este mes.' : 'Añade los ingresos, gastos y ahorro previstos para el mes. Son un plan, separado de tus movimientos reales.' }}</p></div></div><div class="plan-stats actual-empty"><article><span>Ingresos registrados</span><strong>{{ money(actuals.income) }}</strong><small>{{ monthLabel(month) }}</small></article><article><span>Gastos registrados</span><strong>{{ money(actuals.expense) }}</strong><small>{{ monthLabel(month) }}</small></article><article><span>Balance registrado</span><strong>{{ money(actuals.income - actuals.expense) }}</strong><small>Ingresos menos gastos reales</small></article></div></template>
       <template v-else>

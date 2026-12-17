@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import PlaceSearch from './PlaceSearch.vue'
+import HouseCurrencies from './HouseCurrencies.vue'
 
 const props = defineProps({ house: { type: Object, required: true }, countries: { type: Array, default: () => [] }, api: { type: Function, required: true }, isAdmin: Boolean })
 const emit = defineEmits(['updated'])
@@ -85,6 +86,7 @@ onBeforeUnmount(closeMap)
       </q-form>
     </q-card-section></q-card></q-dialog>
   </section>
+  <HouseCurrencies :house="house" :api="api" :is-admin="isAdmin" @updated="emit('updated', $event)" />
 </template>
 
 <style scoped>

@@ -1,6 +1,7 @@
 <script setup>
 import { movementTypes, useMovementForm } from './movementForm.js'
 import { localDate } from './loans.js'
+import { computed, ref } from 'vue'
 
 const props = defineProps({
   transaction: Object,
@@ -15,15 +16,23 @@ const emit = defineEmits(['save'])
 const {
   kind, date, categories, categoryKey, elementKey, category, element, legacyCategory,
   changeKind, changeCategory, description, customDescription, amount, amountCents,
-  suggestion, customAmount, payload, isLoan, borrower, isDebt, changeDebt, creditor, dueDate, loanNotes, loanPayload
+  suggestion, customAmount, payload, currency, isLoan, borrower, isDebt, changeDebt, creditor, dueDate, loanNotes, loanPayload
 } = useMovementForm(props)
+const confirmRecalculation = ref(false)
+const changedForeign = computed(() => props.transaction?.original_currency && (props.house.multicurrency || props.transaction.original_currency !== props.house.currency || props.transaction.equivalents?.length) && (amountCents.value !== props.transaction.original_amount_cents || date.value !== props.transaction.occurred_on))
+function save() {
+  if (changedForeign.value && !confirmRecalculation.value) return
+  const result = payload()
+  if (changedForeign.value && confirmRecalculation.value) result.recalculate_exchange = true
+  emit('save', result, loanPayload())
+}
 </script>
 
 <template>
-  <q-form class="form-stack movement-form" @submit="emit('save', payload(), loanPayload())">
+  <q-form class="form-stack movement-form" @submit="save">
     <q-select :model-value="kind" :options="movementTypes" label="Tipo" aria-label="Tipo de movimiento"
       emit-value map-options outlined :disable="busy || forceLoan" @update:model-value="changeKind" />
-    <q-checkbox v-if="!transaction && kind === 'income'" :model-value="isDebt" :disable="busy"
+    <q-checkbox v-if="!transaction && kind === 'income'" :model-value="isDebt" :disable="busy || currency !== house.currency"
       label="Es un préstamo recibido" @update:model-value="changeDebt" />
     <q-select :model-value="categoryKey" :options="categories" option-value="key" option-label="name"
       label="Categoría" aria-label="Categoría del movimiento" emit-value map-options outlined
@@ -53,8 +62,10 @@ const {
     <q-input v-model="date" type="date" label="Fecha" aria-label="Fecha del movimiento"
       stack-label outlined required :max="isDebt || isLoan ? localDate() : undefined" :disable="busy"
       :rules="[value => !(isDebt || isLoan) || value <= localDate() || 'La fecha no puede ser futura.']" />
+    <q-select v-if="(house.multicurrency || (transaction?.original_currency && transaction.original_currency !== house.currency)) && !isLoan && !isDebt" v-model="currency" :options="[...new Set([...(house.currencies || [house.currency]), currency])]" outlined label="Moneda del movimiento" :disable="busy || !!transaction" hint="Los importes usan dos decimales. Se utiliza la tasa vigente en la fecha del movimiento." />
+    <q-checkbox v-if="changedForeign" v-model="confirmRecalculation" label="Confirmo recalcular las conversiones con las tasas vigentes en la fecha indicada" :disable="busy" />
     <div>
-      <q-input v-model="amount" :label="`Importe en ${house.currency}`" aria-label="Importe del movimiento"
+      <q-input v-model="amount" :label="`Importe en ${currency}`" aria-label="Importe del movimiento"
         inputmode="decimal" outlined required :disable="busy" hide-bottom-space
         :rules="[() => !!amountCents || 'Introduce un importe positivo con hasta dos decimales.']" />
       <div v-if="suggestion" class="suggestion" role="status">
@@ -65,7 +76,7 @@ const {
       </div>
     </div>
     <template v-if="!transaction">
-      <q-checkbox v-if="kind === 'expense' && !forceLoan" v-model="isLoan" :disable="busy" label="Es un préstamo realizado" />
+      <q-checkbox v-if="kind === 'expense' && !forceLoan" v-model="isLoan" :disable="busy || currency !== house.currency" label="Es un préstamo realizado" />
       <div v-if="isLoan || isDebt" class="loan-fields">
         <p v-if="isDebt">Se registrará el ingreso y podrás gestionar los pagos en Deudas.</p>
         <p v-else>Se registrará en Préstamos para dar seguimiento al saldo y al vencimiento.</p>
@@ -90,7 +101,7 @@ const {
       <q-btn v-if="customDescription !== null" flat dense no-caps color="primary" :disable="busy"
         label="Usar descripción automática" @click="customDescription = null" />
     </div>
-    <q-btn type="submit" unelevated no-caps class="primary-button" :loading="busy"
+    <q-btn type="submit" unelevated no-caps class="primary-button" :loading="busy" :disable="changedForeign && !confirmRecalculation"
       :label="transaction ? 'Guardar cambios' : isDebt ? 'Guardar ingreso y deuda' : isLoan ? 'Guardar préstamo y movimiento' : 'Guardar movimiento'" />
   </q-form>
 </template>

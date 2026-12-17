@@ -25,6 +25,7 @@ export function useMovementForm(props) {
   const dueDate = ref('')
   const loanNotes = ref('')
   const date = ref(original?.occurred_on ?? localDate())
+  const currency = ref(original?.original_currency || props.house.currency)
   const categories = computed(() => props.catalog.filter(c => c.kind === kind.value))
   const categoryKey = ref(categories.value.find(c => c.name === original?.category)?.key ?? null)
   const elementKey = ref(original?.element_key ?? null)
@@ -77,7 +78,7 @@ export function useMovementForm(props) {
   })
 
   const suggestion = computed(() => {
-    if (kind.value !== 'expense' || !category.value || !date.value) return null
+    if (currency.value !== props.house.currency || kind.value !== 'expense' || !category.value || !date.value) return null
     const month = date.value.slice(0, 7)
     const lines = props.planLines.filter(line => line.house_id === props.house.id &&
       line.month === month && line.category_key === categoryKey.value && expenseGroups.has(line.group))
@@ -88,7 +89,7 @@ export function useMovementForm(props) {
     if (budget) return { cents: budget.amount_cents, source: `límite mensual de ${budget.category}` }
     return plannedAmount(lines, category.value.name)
   })
-  const customAmount = ref(original ? (original.amount_cents / 100).toFixed(2) : null)
+  const customAmount = ref(original ? ((original.original_amount_cents ?? original.amount_cents) / 100).toFixed(2) : null)
   const amount = computed({
     get: () => customAmount.value ?? (suggestion.value ? (suggestion.value.cents / 100).toFixed(2) : ''),
     set: value => { customAmount.value = value }
@@ -103,7 +104,7 @@ export function useMovementForm(props) {
       : { category_key: categoryKey.value, element_key: elementKey.value }
     return {
       kind: kind.value, ...selection, occurred_on: date.value,
-      amount_cents: amountCents.value, description: description.value.trim()
+      amount_cents: amountCents.value, ...(props.house.multicurrency || original?.original_currency ? { currency: currency.value } : {}), description: description.value.trim()
     }
   }
 
@@ -121,6 +122,6 @@ export function useMovementForm(props) {
   return {
     kind, date, categories, categoryKey, elementKey, category, element, legacyCategory,
     changeKind, changeCategory, description, customDescription, amount, amountCents,
-    suggestion, customAmount, payload, isLoan, borrower, isDebt, changeDebt, creditor, dueDate, loanNotes, loanPayload
+    suggestion, customAmount, payload, currency, isLoan, borrower, isDebt, changeDebt, creditor, dueDate, loanNotes, loanPayload
   }
 }

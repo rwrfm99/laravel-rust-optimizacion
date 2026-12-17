@@ -204,7 +204,7 @@ async fn record_income(form: &NewDebt, house_id: u64, user_id: u64) -> laravel::
         occurred_on: &form.occurred_on,
     })
     .await?;
-    Ok(Some(income))
+    Ok(Some(super::currency_settings::capture_base(income).await?))
 }
 
 pub(super) fn linked_transaction(transaction: &Transaction, debt_id: u64) -> Value {

@@ -14,6 +14,10 @@ const categories = computed(() => props.catalog.filter(c => c.kind === 'expense'
 const category = computed(() => categories.value.find(c => c.key === form.category_key))
 const element = computed(() => category.value?.elements?.find(item => item.key === form.element_key))
 const payment = reactive({ amount: '', paid_on: today(), notes: '' })
+const paymentReprices = computed(() => {
+  if (!props.house.multicurrency || !selectedPayment.value) return false
+  try { return parseCents(payment.amount) !== selectedPayment.value.amount_cents || payment.paid_on !== selectedPayment.value.paid_on } catch { return false }
+})
 const money = (cents, currency = props.house.currency) => `${currency} ${(cents / 100).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const totals = computed(() => {
   const groups = new Map()
@@ -109,6 +113,7 @@ onMounted(load)
           <template v-else-if="dialog === 'delete-financing'"><p>¿Eliminar el financiamiento de {{ selected.description }}? Solo es posible si no tiene pagos registrados.</p></template>
           <template v-else-if="dialog === 'delete-payment'"><p>¿Eliminar el pago de {{ money(selectedPayment.amount_cents, selected.currency) }} del {{ selectedPayment.paid_on }}? También se eliminará el gasto vinculado.</p></template>
           <template v-else><p>Pendiente: <strong>{{ money(selected.remaining_cents, selected.currency) }}</strong></p><q-input v-model="payment.amount" outlined inputmode="decimal" :label="`Importe pagado (${selected.currency})`" required /><q-input v-model="payment.paid_on" outlined type="date" label="Fecha del pago" stack-label :min="selected.occurred_on" :max="today()" required /><q-input v-model="payment.notes" outlined label="Notas (opcional)" maxlength="500" /><p class="payment-note">Este pago se registrará como un gasto de la casa.</p></template>
+          <q-banner v-if="dialog === 'payment' && paymentReprices" rounded>Al guardar, las equivalencias del movimiento se recalcularán con las tasas vigentes en la fecha indicada.</q-banner>
           <q-btn type="submit" unelevated no-caps :color="dialog.startsWith('delete') ? 'negative' : 'primary'" :label="dialog === 'create' ? 'Guardar financiamiento' : dialog === 'edit' ? 'Guardar cambios' : dialog === 'delete-financing' ? 'Eliminar financiamiento' : dialog === 'delete-payment' ? 'Eliminar pago y gasto' : selectedPayment ? 'Guardar cambios' : 'Registrar pago'" :loading="busy" />
         </q-form></q-card-section>
       </q-card>

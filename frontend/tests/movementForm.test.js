@@ -29,6 +29,21 @@ function newExpense() {
   return form
 }
 
+test('foreign movements preserve the original amount and avoid base-currency suggestions', () => {
+  const form = useMovementForm({ ...props, house: { ...props.house, multicurrency: true, currencies: ['USD', 'EUR'] } })
+  form.date.value = '2026-12-15'
+  form.changeCategory('services')
+  form.elementKey.value = 'power'
+  form.currency.value = 'EUR'
+  assert.equal(form.suggestion.value, null)
+  form.amount.value = '4.25'
+  assert.equal(form.payload().currency, 'EUR')
+  assert.equal(form.payload().amount_cents, 425)
+  const editing = useMovementForm({ ...props, house: { ...props.house, multicurrency: true }, transaction: { kind: 'expense', category: 'Servicios', element_key: 'power', occurred_on: '2026-12-15', original_currency: 'EUR', original_amount_cents: 425, amount_cents: 500, description: 'Factura' } })
+  assert.equal(editing.currency.value, 'EUR')
+  assert.equal(editing.amount.value, '4.25')
+})
+
 test('suggests a description and only the exact house, month and expense category budget', () => {
   const form = newExpense()
   assert.deepEqual(form.payload(), {

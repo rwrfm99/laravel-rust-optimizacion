@@ -1,6 +1,6 @@
 use crate::http::handlers::{
     budgets, catalog, categories, countries, debt_payments, debts, elements, house_memberships, houses, loan_payments,
-    loans, plan_lines, roles, sessions, transactions, users, financings, financing_payments,
+    loans, plan_lines, roles, sessions, transactions, users, financings, financing_payments, currency_settings,
 };
 use laravel::auth::Authenticate;
 use laravel::prelude::*;
@@ -25,6 +25,9 @@ pub fn routes(route: &mut Router) {
             house_memberships::destroy,
         );
         route.get("/api/houses/{house}/transactions", transactions::index);
+        route.put("/api/houses/{house}/currency-settings", currency_settings::update);
+        route.get("/api/houses/{house}/exchange-rates", currency_settings::index);
+        route.post("/api/houses/{house}/exchange-rates", currency_settings::store);
         route.post("/api/houses/{house}/transactions", transactions::store);
         route.put("/api/houses/{house}/transactions/{transaction}", transactions::update);
         route.delete("/api/houses/{house}/transactions/{transaction}", transactions::destroy);

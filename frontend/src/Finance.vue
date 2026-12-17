@@ -28,6 +28,7 @@ const countries = ref([])
 const busy = ref(false), error = ref(''), message = ref(''), dialog = ref('')
 const loadingHouses = ref(true), housesLoaded = ref(false), loadingHouse = ref(false), houseReady = ref(false), houseError = ref('')
 let houseLoadVersion = 0
+let movementVersion = 0
 const houseForm = reactive({ name: '', currency: 'USD' })
 const selectedMovement = ref(null)
 const planLines = ref([])
@@ -40,6 +41,15 @@ const today = new Date()
 const planMonth = ref(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`)
 const activeHouse = computed(() => houses.value.find(h => h.id === selected.value))
 const currency = value => `${activeHouse.value?.currency || ''} ${(value / 100).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const moneyIn = (value, code) => `${code} ${(value / 100).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+function movementEquivalents(transaction) {
+  const original = transaction.original_currency || activeHouse.value.currency
+  return (activeHouse.value.currencies || [activeHouse.value.currency]).filter(code => code !== original).map(code => {
+    const snapshot = (transaction.equivalents || []).find(item => item.currency === code)
+    const value = snapshot?.amount_cents ?? (code === activeHouse.value.currency ? transaction.amount_cents : null)
+    return { code, value }
+  })
+}
 
 async function run(action) {
   busy.value = true; error.value = ''; message.value = ''
@@ -61,6 +71,7 @@ async function loadHouses() {
 }
 async function loadHouse() {
   const version = ++houseLoadVersion
+  movementVersion++
   houseReady.value = false; houseError.value = ''
   transactions.value = []; budgets.value = []; planLines.value = []
   if (!selected.value) { loadingHouse.value = false; return }
@@ -112,6 +123,7 @@ async function deleteMovement() {
   await run(async () => {
     const id = selectedMovement.value.id
     await props.api(`/houses/${selected.value}/transactions/${id}`, { method: 'DELETE' })
+    movementVersion++
     transactions.value = transactions.value.filter(t => t.id !== id)
     dialog.value = ''
     message.value = 'Movimiento eliminado.'
@@ -132,10 +144,21 @@ watch(() => props.section, async section => {
 function updateHouse(house) { houses.value = houses.value.map(current => current.id === house.id ? house : current); message.value = 'Datos de la casa actualizados.' }
 function updateTransaction(transaction) {
   if (transaction.house_id !== selected.value) return
+  const version = ++movementVersion
   transactions.value = [transaction, ...transactions.value.filter(t => t.id !== transaction.id)]
     .sort((a, b) => b.occurred_on.localeCompare(a.occurred_on) || b.id - a.id)
+  if (transaction.debt_id || transaction.loan_id || transaction.financing_id) void refreshTransactions(transaction.house_id, version)
+}
+async function refreshTransactions(houseId, version) {
+  try {
+    const data = await props.api(`/houses/${houseId}/transactions`)
+    if (selected.value === houseId && movementVersion === version) transactions.value = data.transactions
+  } catch (e) {
+    if (selected.value === houseId) error.value = `No se pudieron actualizar las equivalencias de los movimientos. ${e.message}`
+  }
 }
 function removeTransaction(id) {
+  movementVersion++
   transactions.value = transactions.value.filter(transaction => transaction.id !== id)
 }
 function unlinkDebt(id) {
@@ -203,7 +226,12 @@ onMounted(loadInitial)
                   {{ t.category }}<span v-if="movementElement(t)" class="movement-kind">{{ movementElement(t).name }}</span>
                 </td>
                 <td>{{ t.occurred_on }}</td>
-                <td :class="t.kind === 'income' ? 'income' : 'expense'">{{ t.kind === 'income' ? '+' : '−' }} {{ currency(t.amount_cents) }}</td>
+                <td :class="t.kind === 'income' ? 'income' : 'expense'">
+                  {{ t.kind === 'income' ? '+' : '−' }} {{ moneyIn(t.original_amount_cents ?? t.amount_cents, t.original_currency || activeHouse.currency) }}
+                  <template v-if="activeHouse.multicurrency || (t.original_currency && t.original_currency !== activeHouse.currency)">
+                    <span v-for="equivalent in movementEquivalents(t)" :key="equivalent.code" class="movement-kind">{{ equivalent.value === null ? `${equivalent.code}: sin equivalencia histórica` : `Equivalente: ${moneyIn(equivalent.value, equivalent.code)}` }}</span>
+                  </template>
+                </td>
                 <td v-if="t.financing_id" class="movement-actions">
                   <q-btn flat no-caps color="primary" icon="link" label="Financiamientos" @click="emit('show-financings')"><q-tooltip>Gestiona este pago en Financiamientos.</q-tooltip></q-btn>
                 </td>

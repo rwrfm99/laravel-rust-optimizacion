@@ -44,6 +44,7 @@ pub async fn store(auth: Authenticated<User>, form: ValidRequest<PaymentInput>) 
             category: &category.name, element_key: Some(element.key.as_str()),
             amount_cents: form.amount_cents, occurred_on: &form.paid_on,
         }).await?;
+        let transaction = super::currency_settings::capture_base(transaction).await?;
         let payment = create!(LoanPayment {
             loan_id: loan.id, amount_cents: form.amount_cents, paid_on: &form.paid_on,
             notes: form.notes.as_deref(), transaction_id: transaction.id,

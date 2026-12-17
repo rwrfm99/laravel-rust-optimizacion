@@ -122,6 +122,8 @@ pub async fn store(
         })
         .await?;
 
+        let transaction = super::currency_settings::capture_base(transaction).await?;
+
         let loan = create!(Loan {
             house_id: house.id,
             transaction_id: transaction.id,

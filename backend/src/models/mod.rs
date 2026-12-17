@@ -8,7 +8,7 @@ mod role;
 mod user;
 
 pub use debt::{Debt, DebtPayment};
-pub use finance::{Budget, House, HouseMembership, Transaction};
+pub use finance::{Budget, House, HouseMembership, Transaction, HouseCurrency, HouseExchangeRate, TransactionEquivalent};
 pub use financing::{Financing, FinancingPayment};
 pub use loan::{Loan, LoanPayment};
 pub use nomenclator::{Category, Country, Element};

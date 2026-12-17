@@ -17,3 +17,4 @@ pub mod roles;
 pub mod sessions;
 pub mod transactions;
 pub mod users;
+pub mod currency_settings;

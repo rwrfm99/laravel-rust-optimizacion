@@ -30,6 +30,7 @@ pub async fn store(auth: Authenticated<User>, form: ValidRequest<PaymentInput>) 
         let Some((category, element)) = catalog::resolve("expense", &financing.category_key, &financing.element_key).await? else { laravel::validation::invalid!(element_key => "La categoría o elemento de gasto ya no está disponible."); };
         let description = format!("Cuota de financiación — {}", financing.description);
         let expense = create!(Transaction { house_id: house.id, user_id: auth.id, kind: "expense", description: &description, category: &category.name, element_key: Some(element.key.as_str()), amount_cents: form.amount_cents, occurred_on: &form.paid_on }).await?;
+        let expense = super::currency_settings::capture_base(expense).await?;
         let payment = create!(FinancingPayment { financing_id: financing.id, transaction_id: expense.id, amount_cents: form.amount_cents, paid_on: &form.paid_on, notes: form.notes.as_deref() }).await?;
         Ok(Json(json!({ "payment": payment, "transaction": financings::linked_transaction(&expense, financing.id) })))
     }).await

@@ -4,6 +4,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 use serde_json::{Value, json};
+use super::currency_settings;
 
 #[laravel::input]
 #[validate(authorize(UserPolicy::administer))]
@@ -40,7 +41,9 @@ pub async fn index(auth: Authenticated<User>) -> laravel::Result<Json<Value>> {
             .get()
             .await?
     };
-    Ok(Json(json!({ "houses": houses })))
+    let mut items = Vec::with_capacity(houses.len());
+    for house in houses { items.push(currency_settings::house_json(&house).await?); }
+    Ok(Json(json!({ "houses": items })))
 }
 
 pub async fn store(auth: Authenticated<User>, Valid(form): Valid<NewHouse>) -> laravel::Result<Json<Value>> {
@@ -54,7 +57,7 @@ pub async fn store(auth: Authenticated<User>, Valid(form): Valid<NewHouse>) -> l
         currency: &currency
     })
     .await?;
-    Ok(Json(json!({ "house": house })))
+    Ok(Json(json!({ "house": currency_settings::house_json(&house).await? })))
 }
 
 pub async fn update(auth: Authenticated<User>, form: ValidRequest<HouseProfile>) -> laravel::Result<Json<Value>> {
@@ -102,7 +105,7 @@ pub async fn update(auth: Authenticated<User>, form: ValidRequest<HouseProfile>)
         longitude: form.longitude
     })
     .await?;
-    Ok(Json(json!({ "house": house })))
+    Ok(Json(json!({ "house": currency_settings::house_json(&house).await? })))
 }
 
 pub async fn authorize(user: &User, house: &House) -> laravel::Result<()> {
