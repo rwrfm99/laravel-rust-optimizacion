@@ -58,8 +58,13 @@ public final class BankingSmsCrypto {
     }
 
     private static SecretKey key() throws GeneralSecurityException {
-        java.security.KeyStore keyStore = java.security.KeyStore.getInstance(ANDROID_KEYSTORE);
-        keyStore.load(null);
+        java.security.KeyStore keyStore;
+        try {
+            keyStore = java.security.KeyStore.getInstance(ANDROID_KEYSTORE);
+            keyStore.load(null);
+        } catch (java.io.IOException error) {
+            throw new GeneralSecurityException("No se pudo cargar el Android Keystore", error);
+        }
         try {
             java.security.KeyStore.Entry entry = keyStore.getEntry(KEY_ALIAS, null);
             if (entry instanceof java.security.KeyStore.SecretKeyEntry) {
