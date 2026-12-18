@@ -14,11 +14,33 @@ import org.junit.Test;
 public class BankingSmsParserTest {
 
     @Test
+    public void ignoresReceivedMobileTopUpNotification() {
+        assertNull(BankingSmsParser.parse("Usted ha recibido una recarga de saldo movil por un monto de 100 CUP del numero 12345678. Monto restante a recargar para el periodo: 0 CUP. Para conocer su saldo principal consultelo a traves del *222#"));
+        assertNull(BankingSmsParser.parse("Usted ha recibido una recarga de saldo móvil por un monto de 100 CUP"));
+    }
+
+    @Test
+    public void parsesFincimexClassicCardBalanceWithoutInventingAccountDigits() {
+        var event = BankingSmsParser.parse("Fincimex: La consulta de saldo de su targeta clasica fue completa. Saldo disponible 14.09 USD");
+        assertEquals("balance_snapshot", event.operation);
+        assertEquals("FINCIMEX", event.bankCode);
+        assertEquals("FINCIMEX", event.provider);
+        assertEquals("14.09", event.balance);
+        assertEquals("USD", event.currency);
+        assertEquals("fincimex-1", event.templateVersion);
+        assertNull(event.cardFirst6);
+        assertNull(event.cardLast4);
+    }
+
+    @Test
     public void parsesMerchantPaymentUsingPaidAmount() {
         var event = BankingSmsParser.parse("Banco Metropolitano: Pago completado. Fecha: 31/10/2026 Entidad: Comercio: Area A Id Compra: 123456 Importe: 100.00 CUP Importe pagado: 95.00 CUP No. Transaccion: ABC123 Saldo disponible: CR 20.00 CUP");
         assertEquals("service_payment", event.operation);
         assertEquals("95.00", event.amount);
         assertEquals("20.00", event.balance);
+        assertEquals("Comercio: Area A", event.smsDetail);
+        assertEquals("ABC123", event.externalReference);
+        assertEquals("2026-10-31", event.operationDate);
         assertEquals("metropolitano-1", event.templateVersion);
         assertNull(BankingSmsParser.parse("Banco Metropolitano: Pago completado. Fecha: 31/10/2026 Entidad: Comercio Id Compra: 123 Importe: 100.00 CUP Importe pagado: 95.00 CUP No. Transaccion: ABC Saldo disponible: CR 20.00 USD"));
     }
@@ -26,7 +48,7 @@ public class BankingSmsParserTest {
     @Test
     public void parsesMetropolitanMessagesWithoutExposingAccounts() {
         var purchase = BankingSmsParser.parse("Banco Metropolitano: La compra del Plan fue completado. Ha comprado Plan de Voz de 40 minutos x 250 CUP Telefono: 12345678. Importe: 250.00 Importe Pagado: 225.00 CUP Nro. Transaccion: ABC123 Saldo disponible: CR 5733.21 CUP.");
-        assertEquals("service_payment", purchase.operation);
+        assertEquals("mobile_plan_payment", purchase.operation);
         assertEquals("225.00", purchase.amount);
         assertNull(purchase.cardLast4);
         var sent = BankingSmsParser.parse("Banco Metropolitano: La Transferencia fue completada. Fecha: 10/11/2026 Beneficiario: 9227XXXXXXXX8188 Ordenante: CUP Monto: 1000.00 CUP Nro. Transaccion: ABC123 Saldo restante: CR 4652.21 CUP");
@@ -110,6 +132,7 @@ public class BankingSmsParserTest {
         assertTrue(BankingSmsParser.isFromProvider("PAGOxMOVIL"));
         assertTrue(BankingSmsParser.isFromProvider(" PAGOxMOVIL "));
         assertTrue(BankingSmsParser.isFromProvider("pagoxmovil"));
+        assertTrue(BankingSmsParser.isFromProvider("FINCIMEX"));
         assertFalse(BankingSmsParser.isFromProvider("PAGOxMOVIL-NOTIFICACION"));
         assertFalse(BankingSmsParser.isFromProvider("OTROBANCO"));
         assertFalse(BankingSmsParser.isFromProvider(null));

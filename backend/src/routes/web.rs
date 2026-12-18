@@ -31,6 +31,10 @@ pub fn routes(route: &mut Router) {
             banking_event_reviews::confirm,
         );
         route.post(
+            "/api/banking/sms/events/{banking_sms_event}/account",
+            banking_event_reviews::configure_fincimex_account,
+        );
+        route.post(
             "/api/banking/sms/events/{banking_sms_event}/dismiss",
             banking_event_reviews::dismiss,
         );

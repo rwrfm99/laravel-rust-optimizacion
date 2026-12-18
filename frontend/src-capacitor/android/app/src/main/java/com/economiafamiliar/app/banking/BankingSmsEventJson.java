@@ -18,7 +18,7 @@ public final class BankingSmsEventJson {
         try {
             JSONObject json = new JSONObject();
             json.put("event_id", eventUuid);
-            json.put("provider", BankingSmsParser.PROVIDER);
+            json.put("provider", event.provider);
             json.put("source", source);
             putOrNull(json, "bank_code", event.bankCode);
             putOrNull(json, "card_last4", event.cardLast4);
@@ -28,6 +28,9 @@ public final class BankingSmsEventJson {
             putOrNull(json, "operation", event.operation);
             putOrNull(json, "amount", event.amount);
             putOrNull(json, "available_balance", event.balance);
+            if (event.externalReference != null) json.put("external_reference", event.externalReference);
+            if (event.smsDetail != null) json.put("sms_detail", event.smsDetail);
+            if (event.operationDate != null) json.put("operation_date", event.operationDate);
             // Las plantillas demo-1 no incluyen fecha de operación: no se inventa.
             json.put("occurred_at", JSONObject.NULL);
             json.put("sms_received_at", iso(receivedAtMillis));

@@ -1,5 +1,5 @@
 use crate::http::handlers::{catalog, currency_settings, houses};
-use crate::models::{BankingDevice, BankingSmsEvent, Category, House, Transaction, User};
+use crate::models::{BankAccount, BankingBalanceSnapshot, BankingDevice, BankingSmsEvent, Category, House, Transaction, User};
 use laravel::auth::Authenticated;
 use laravel::db;
 use laravel::model::{create, update};
@@ -31,6 +31,84 @@ pub struct DismissBankingEvent {
     note: Option<String>,
 }
 
+#[laravel::input]
+#[validate(authenticated)]
+pub struct ConfigureFincimexAccount {
+    #[validate(required, max_length(100))]
+    name: String,
+    #[validate(required, min_length(6), max_length(6))]
+    card_first6: String,
+    #[validate(required, min_length(4), max_length(4))]
+    card_last4: String,
+}
+
+pub async fn configure_fincimex_account(
+    auth: Authenticated<User>,
+    event: BankingSmsEvent,
+    Valid(form): Valid<ConfigureFincimexAccount>,
+) -> laravel::Result<Json<Value>> {
+    let device = authorized_device(&auth, &event).await?;
+    let house = House::find_or_fail(device.house_id).await?;
+    houses::authorize(&auth, &house).await?;
+    if event.bank_code != "FINCIMEX"
+        || event.operation != "balance_snapshot"
+        || event.available_balance_cents.is_none()
+        || event.card_first6.is_some()
+        || event.card_last4.is_some()
+    {
+        invalid!(event => "Este saldo FINCIMEX ya tiene una cuenta o no admite configuración.");
+    }
+    let name = form.name.trim();
+    let first6 = form.card_first6.trim();
+    let last4 = form.card_last4.trim();
+    if name.is_empty() { invalid!(name => "Indica un nombre para la cuenta."); }
+    if !first6.bytes().all(|digit| digit.is_ascii_digit()) { invalid!(card_first6 => "Indica exactamente seis dígitos."); }
+    if !last4.bytes().all(|digit| digit.is_ascii_digit()) { invalid!(card_last4 => "Indica exactamente cuatro dígitos."); }
+
+    db::transaction(async |_| {
+        let event_id = event.id;
+        let mut event = db::query!("SELECT * FROM banking_sms_events WHERE id = {event_id} FOR UPDATE")
+            .select_one_as::<BankingSmsEvent>()
+            .await?
+            .or_abort(404)?;
+        if event.bank_code != "FINCIMEX" || event.operation != "balance_snapshot"
+            || event.card_first6.is_some() || event.card_last4.is_some()
+        {
+            invalid!(event => "Este saldo FINCIMEX ya tiene una cuenta configurada.");
+        }
+        let account = match BankAccount::first_where(
+            BankAccount::house_id.eq(house.id)
+                & BankAccount::bank_code.eq("FINCIMEX")
+                & BankAccount::card_first6.eq(first6)
+                & BankAccount::card_last4.eq(last4),
+        ).await? {
+            Some(account) => account,
+            None => create!(BankAccount {
+                house_id: house.id,
+                name: name,
+                bank_code: "FINCIMEX",
+                card_first6: first6,
+                card_last4: last4,
+            }).await?,
+        };
+        update!(event {
+            card_first6: Some(first6),
+            card_last4: Some(last4)
+        }).await?;
+        let snapshots = BankingBalanceSnapshot::query()
+            .filter(BankingBalanceSnapshot::event_id.eq(Some(event.id)))
+            .get()
+            .await?;
+        for mut snapshot in snapshots {
+            update!(snapshot {
+                card_first6: Some(first6),
+                card_last4: Some(last4)
+            }).await?;
+        }
+        Ok(Json(json!({ "account": json!(account), "event": json!(event) })))
+    }).await
+}
+
 pub async fn confirm(
     auth: Authenticated<User>,
     event: BankingSmsEvent,
@@ -56,7 +134,7 @@ pub async fn confirm(
     let occurred_on = form
         .occurred_on
         .clone()
-        .unwrap_or_else(|| event.occurred_at.unwrap_or(event.sms_received_at).format("%Y-%m-%d"));
+        .unwrap_or_else(|| event.operation_date.clone().unwrap_or_else(|| event.occurred_at.unwrap_or(event.sms_received_at).format("%Y-%m-%d")));
     validate_occurred_on(&occurred_on)?;
     db::transaction(async |_| {
         let event_id = event.id;
@@ -170,6 +248,7 @@ fn default_description(event: &BankingSmsEvent) -> String {
         "transfer_received" => "Transferencia recibida",
         "transfer_sent" => "Transferencia enviada",
         "service_payment" => "Pago de servicio o compra",
+        "mobile_plan_payment" => "Compra de plan móvil",
         "atm_withdrawal" => "Extraccion de efectivo",
         "refund" => "Devolucion o reverso",
         _ => "Operacion bancaria",
@@ -177,7 +256,7 @@ fn default_description(event: &BankingSmsEvent) -> String {
     format!("{label} · {} ({})", event.bank_code, event.currency)
 }
 
-fn validate_occurred_on(value: &str) -> laravel::Result<()> {
+pub(super) fn validate_occurred_on(value: &str) -> laravel::Result<()> {
     let d = value.as_bytes();
     if d.len() != 10
         || d[4] != b'-'

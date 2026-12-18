@@ -25,7 +25,7 @@ const dialog = ref('')
 const linkForm = reactive({ name: 'Teléfono Android', house: null })
 const confirmForm = reactive({ event: null, kind: 'expense', category: null, description: '', occurredOn: '' })
 const dismissForm = reactive({ event: null, note: '' })
-const historyForm = reactive({ from: '', to: '', limit: 200, onlyUnifiedBalances: true })
+const historyForm = reactive({ from: '', to: '', limit: 200, onlyUnifiedBalances: false })
 const unlinkTarget = ref(null)
 const accounts = ref([])
 const editingAccount = ref(null)
@@ -40,7 +40,7 @@ const filteredEvents = computed(() => events.value.filter(event => {
   const matchesAccount = !accountFilter.value || (account && event.house_id === account.house_id && event.bank_code === account.bank_code && event.card_first6 && event.card_first6 === account.card_first6 && event.card_last4 === account.card_last4)
   return matchesAccount && (!bankFilter.value || event.bank_code === bankFilter.value) && (!operationFilter.value || event.operation === operationFilter.value)
 }))
-const bankName = code => ({ BANMET: 'Banco Metropolitano', BANDEC: 'BANDEC', BPA: 'BPA', UNKNOWN: 'Banco no identificado' }[code] || code)
+const bankName = code => ({ BANMET: 'Banco Metropolitano', BANDEC: 'BANDEC', BPA: 'BPA', FINCIMEX: 'FINCIMEX', UNKNOWN: 'Banco no identificado' }[code] || code)
 const accountBalances = account => {
   const ambiguous = accounts.value.filter(other => other.house_id === account.house_id && other.bank_code === account.bank_code && other.card_last4 === account.card_last4).length !== 1
   const matches = balances.value.filter(b => b.house_id === account.house_id && b.bank_code === account.bank_code && b.card_last4 === account.card_last4 && (b.card_first6 ? b.card_first6 === account.card_first6 : !ambiguous))
@@ -78,7 +78,7 @@ function identifyAccountBank(value) {
   if (/^\d{8}$/.test(value)) {
     accountForm.card_first6 = value.slice(0, 6)
     const bank = identifyCubanBank(value)
-    if (bank) accountForm.bank_code = bank
+    if (bank && accountForm.bank_code !== 'FINCIMEX') accountForm.bank_code = bank
   }
 }
 async function createAccount() { await run(async () => {
@@ -125,7 +125,7 @@ async function unlinkDevice() { await run(async () => {
 }) }
 
 async function requestReceive() { await run(async () => { await requestBankingSmsReceivePermission(); await refreshSmsStatus() }) }
-function openHistory() { error.value = ''; Object.assign(historyForm, { from: '', to: '', limit: 200, onlyUnifiedBalances: true }); dialog.value = 'history' }
+function openHistory() { error.value = ''; Object.assign(historyForm, { from: '', to: '', limit: 200, onlyUnifiedBalances: false }); dialog.value = 'history' }
 async function importHistory() { await run(async () => {
   const permission = await requestBankingSmsHistoryPermission()
   if (!permission.granted) { error.value = 'La importación del historial necesita su propio permiso de lectura de SMS.'; return }
@@ -149,7 +149,10 @@ async function openConfirm(event) {
   await run(async () => {
     if (!catalog.value.length) catalog.value = (await props.api('/catalog')).categories
     const kind = event.operation === 'transfer_received' || event.operation === 'refund' ? 'income' : 'expense'
-    Object.assign(confirmForm, { event, kind, category: null, description: '', occurredOn: localDateFromIso(event.occurred_at) || '' })
+    const suggestedCategory = event.operation === 'mobile_plan_payment'
+      ? catalog.value.find(item => item.kind === 'expense' && ['comunicaciones', 'comunicacion', 'telefonia'].includes(item.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()))?.name ?? null
+      : null
+    Object.assign(confirmForm, { event, kind, category: suggestedCategory, description: '', occurredOn: event.operation_date || localDateFromIso(event.occurred_at) || '' })
     error.value = ''; dialog.value = 'confirm'
   })
 }
@@ -266,6 +269,10 @@ async function dismissEvent() { await run(async () => {
             {{ event.house_name }} · {{ event.bank_code }}<template v-if="event.card_last4"> · ••••{{ event.card_last4 }}</template> · {{ sourceLabel(event.source) }} · recibido {{ formatDateTime(event.sms_received_at) }}
             <template v-if="event.review_note"> · {{ event.review_note }}</template>
           </small>
+          <small v-if="event.sms_detail">Detalle: {{ event.sms_detail }}</small>
+          <small v-if="event.external_reference">Referencia: {{ event.external_reference }}</small>
+          <small v-if="event.operation_date">Fecha de operación: {{ event.operation_date }}</small>
+          <small v-else-if="event.occurred_at">Fecha de operación: {{ formatDateTime(event.occurred_at) }}</small>
         </div>
         <div class="event-amount">
           <strong v-if="event.amount_cents !== null">{{ money(event.amount_cents, event.currency) }}</strong>
@@ -304,7 +311,7 @@ async function dismissEvent() { await run(async () => {
             <q-select v-model="accountForm.house" outlined :options="houseOptions" label="Casa" :disable="!!editingAccount" :rules="[v => !!v || 'Selecciona una casa']" />
             <q-input v-model="accountForm.name" outlined label="Nombre de la cuenta" maxlength="100" :rules="[v => !!v?.trim() || 'Indica un nombre']" />
             <q-input :model-value="cardPrefix" @update:model-value="identifyAccountBank" outlined label="Primeros ocho dígitos para identificar el banco" inputmode="numeric" maxlength="8" :hint="cardPrefix?.length === 8 && !identifyCubanBank(cardPrefix) ? 'Código no reconocido; selecciona el banco manualmente.' : 'Opcional. Si el código es reconocido, se selecciona el banco. Solo se guardan los primeros seis.'" />
-            <q-select v-model="accountForm.bank_code" outlined emit-value map-options :options="[{label: 'Banco Metropolitano', value: 'BANMET'}, {label: 'BANDEC', value: 'BANDEC'}, {label: 'BPA', value: 'BPA'}]" label="Banco" :rules="[v => !!v || 'Selecciona un banco']" />
+            <q-select v-model="accountForm.bank_code" outlined emit-value map-options :options="[{label: 'Banco Metropolitano', value: 'BANMET'}, {label: 'BANDEC', value: 'BANDEC'}, {label: 'BPA', value: 'BPA'}, {label: 'FINCIMEX', value: 'FINCIMEX'}]" label="Banco" :rules="[v => !!v || 'Selecciona un banco']" />
             <q-input v-model="accountForm.card_first6" outlined label="Primeros seis dígitos" inputmode="numeric" maxlength="6" :rules="[v => /^\d{6}$/.test(v) || 'Indica seis dígitos']" />
             <q-input v-model="accountForm.card_last4" outlined label="Últimos cuatro dígitos" inputmode="numeric" maxlength="4" :rules="[v => /^\d{4}$/.test(v) || 'Indica cuatro dígitos']" />
             <q-btn type="submit" unelevated no-caps color="primary" label="Guardar cuenta" :loading="busy" />
@@ -327,6 +334,8 @@ async function dismissEvent() { await run(async () => {
             <q-btn type="submit" unelevated no-caps color="primary" label="Importar" :loading="busy" />
           </q-form>
           <q-form v-else-if="dialog === 'confirm'" class="editor-form" @submit="confirmEvent">
+            <q-banner v-if="confirmForm.event?.operation === 'refund'" rounded class="info">Revisa el movimiento anterior antes de registrar esta devolución para evitar duplicados.</q-banner>
+            <q-banner v-if="confirmForm.event?.operation === 'atm_withdrawal'" rounded class="info">La extracción mueve dinero de la cuenta a efectivo. Este formulario registra un movimiento; revisa cómo reflejar ambos saldos.</q-banner>
             <div class="event-summary">
               <strong>{{ operationLabel(confirmForm.event?.operation) }}</strong>
               <span v-if="confirmForm.event?.amount_cents !== null && confirmForm.event?.amount_cents !== undefined">{{ money(confirmForm.event.amount_cents, confirmForm.event.currency) }}</span>

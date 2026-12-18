@@ -31,7 +31,7 @@ pub async fn store(auth: Authenticated<User>, house: House, Valid(form): Valid<A
     let last4 = form.card_last4.trim();
     let first6 = form.card_first6.trim();
     if name.is_empty() { laravel::validation::invalid!(name => "Indica el nombre de la cuenta."); }
-    if !["BANMET", "BANDEC", "BPA"].contains(&bank.as_str()) { laravel::validation::invalid!(bank_code => "Selecciona un banco válido."); }
+    if !["BANMET", "BANDEC", "BPA", "FINCIMEX"].contains(&bank.as_str()) { laravel::validation::invalid!(bank_code => "Selecciona un banco válido."); }
     if last4.len() != 4 || !last4.bytes().all(|b| b.is_ascii_digit()) { laravel::validation::invalid!(card_last4 => "Indica exactamente cuatro dígitos."); }
     if first6.len() != 6 || !first6.bytes().all(|b| b.is_ascii_digit()) { laravel::validation::invalid!(card_first6 => "Indica exactamente seis dígitos."); }
     if BankAccount::query().filter(BankAccount::house_id.eq(house.id) & BankAccount::bank_code.eq(&bank) & BankAccount::card_first6.eq(first6) & BankAccount::card_last4.eq(last4)).exists().await? {
@@ -56,7 +56,7 @@ pub async fn update(auth: Authenticated<User>, house: House, mut bank_account: B
     let first6 = form.card_first6.trim();
     let last4 = form.card_last4.trim();
     if name.is_empty() { laravel::validation::invalid!(name => "Indica el nombre de la cuenta."); }
-    if !["BANMET", "BANDEC", "BPA"].contains(&bank.as_str()) { laravel::validation::invalid!(bank_code => "Selecciona un banco válido."); }
+    if !["BANMET", "BANDEC", "BPA", "FINCIMEX"].contains(&bank.as_str()) { laravel::validation::invalid!(bank_code => "Selecciona un banco válido."); }
     if first6.len() != 6 || !first6.bytes().all(|b| b.is_ascii_digit()) { laravel::validation::invalid!(card_first6 => "Indica exactamente seis dígitos."); }
     if last4.len() != 4 || !last4.bytes().all(|b| b.is_ascii_digit()) { laravel::validation::invalid!(card_last4 => "Indica exactamente cuatro dígitos."); }
     if BankAccount::query().filter(BankAccount::house_id.eq(house.id) & BankAccount::bank_code.eq(&bank) & BankAccount::card_first6.eq(first6) & BankAccount::card_last4.eq(last4) & BankAccount::id.ne(bank_account.id)).exists().await? {

@@ -89,7 +89,7 @@ function toggle(day) {
               <stop offset="0%" stop-color="#0755a7" stop-opacity=".28" /><stop offset="100%" stop-color="#0755a7" stop-opacity=".03" />
             </linearGradient>
             <linearGradient :id="`${gradientId}-expense`" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#007d9d" stop-opacity=".28" /><stop offset="100%" stop-color="#007d9d" stop-opacity=".03" />
+              <stop offset="0%" stop-color="#d32f2f" stop-opacity=".28" /><stop offset="100%" stop-color="#d32f2f" stop-opacity=".03" />
             </linearGradient>
           </defs>
           <g v-for="step in 5" :key="step">
@@ -159,13 +159,13 @@ function toggle(day) {
 .dcc-axis { fill:#50657c; font-size:11px; }
 .dcc-line { fill:none; stroke-width:1.6; vector-effect:non-scaling-stroke; pointer-events:none; }
 .dcc-line-income { stroke:#0755a7; }
-.dcc-line-expense { stroke:#007d9d; }
+.dcc-line-expense { stroke:#d32f2f; }
 .dcc-line-balance { stroke:#16804a; stroke-width:2; }
 .dcc-hit { cursor:pointer; }
 .dcc-active-line { stroke:#52677f; stroke-width:1; stroke-dasharray:4 4; pointer-events:none; }
 .dcc-indicators { pointer-events:none; }
 .dcc-indicators circle { stroke:#f1f8fc; stroke-width:1.5; vector-effect:non-scaling-stroke; }
-.dcc-point-income { fill:#0755a7; }.dcc-point-expense { fill:#007d9d; }.dcc-point-balance { fill:#16804a; }
+.dcc-point-income { fill:#0755a7; }.dcc-point-expense { fill:#d32f2f; }.dcc-point-balance { fill:#16804a; }
 .dcc-tooltip { position:absolute; top:12px; z-index:1; width:220px; max-width:100%; transform:translateX(-50%); padding:12px; border:1px solid #b9cce0; border-radius:9px; background:#fff; box-shadow:0 8px 24px #2947672b; pointer-events:none; font-size:12px; }
 .dcc-tooltip > strong { display:block; margin-bottom:8px; color:#1a314b; }
 .dcc-tooltip div { display:flex; align-items:baseline; justify-content:space-between; gap:10px; padding:3px 0; }
@@ -173,7 +173,7 @@ function toggle(day) {
 .dcc-legend { display:flex; justify-content:center; gap:24px; margin-top:4px; font-size:12px; }
 .dcc-legend span { display:flex; align-items:center; gap:7px; }
 .dcc-legend i { display:block; width:9px; height:9px; border-radius:2px; }
-.income-dot { background:#0755a7; }.expense-dot { background:#007d9d; }.balance-dot { background:#16804a; }
+.income-dot { background:#0755a7; }.expense-dot { background:#d32f2f; }.balance-dot { background:#16804a; }
 .dcc-help { margin:12px 0 0; color:#52677f; font-size:12px; text-align:center; }
 .dcc-empty { display:grid; place-items:center; min-height:190px; color:#52677f; text-align:center; font-size:14px; }
 .dcc-detail { margin-top:18px; border:1px solid #cfe4ef; border-radius:10px; overflow:hidden; background:#fff; }

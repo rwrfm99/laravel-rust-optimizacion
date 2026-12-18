@@ -70,6 +70,8 @@ pub struct BankingSmsEvent {
     pub amount_cents: Option<i64>,
     pub available_balance_cents: Option<i64>,
     pub external_reference: Option<String>,
+    pub sms_detail: Option<String>,
+    pub operation_date: Option<String>,
     pub occurred_at: Option<Timestamp>,
     pub sms_received_at: Timestamp,
     pub template_version: String,

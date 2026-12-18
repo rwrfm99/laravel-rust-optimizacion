@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 public final class BankingSmsParser {
 
     public static final String PROVIDER = "PAGOxMOVIL";
+    public static final String FINCIMEX_SENDER = "FINCIMEX";
     public static final String TEMPLATE_VERSION = "demo-1";
 
     private static final String[] SENSITIVE_WORDS = {
@@ -53,10 +54,13 @@ public final class BankingSmsParser {
         "^Banco Metropolitano: La consulta de saldo fue completada\\. Saldo Contable: CR " + AMOUNT + " [A-Z]{3} Saldo Disponible: CR (" + AMOUNT + ") (" + CURRENCY + ")\\.?$", Pattern.CASE_INSENSITIVE);
     private static final Pattern MET_RECEIVED = Pattern.compile(
         "^El titular del telefono [0-9]+ le ha realizado una transferencia a la cuenta [0-9]+ de (" + AMOUNT + ") (" + CURRENCY + ")\\. Nro\\. Transaccion [A-Za-z0-9]+\\. Fecha: \\d{2}/\\d{2}/\\d{4}\\.?$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern FINCIMEX_BALANCE = Pattern.compile(
+        "^FINCIMEX: La consulta de saldo de su tar[jg]eta cl[aá]sica fue completa\\. Saldo disponible:? (" + AMOUNT + ") (" + CURRENCY + ")\\.?$", Pattern.CASE_INSENSITIVE);
 
     /** Evento financiero normalizado, sin el texto crudo del SMS. */
     public static final class ParsedEvent {
         public final String operation;
+        public final String provider;
         public final String bankCode;
         public final String cardLast4;
         public final String currency;
@@ -67,6 +71,9 @@ public final class BankingSmsParser {
         public final String templateVersion;
         public String cardFirst6;
         public String accountName;
+        public String smsDetail;
+        public String externalReference;
+        public String operationDate;
 
         ParsedEvent(String operation, String bankCode, String cardLast4, String currency, String amount, String balance) {
             this(operation, bankCode, cardLast4, currency, amount, balance, TEMPLATE_VERSION);
@@ -74,6 +81,7 @@ public final class BankingSmsParser {
 
         ParsedEvent(String operation, String bankCode, String cardLast4, String currency, String amount, String balance, String templateVersion) {
             this.operation = operation;
+            this.provider = "FINCIMEX".equalsIgnoreCase(bankCode) ? "FINCIMEX" : PROVIDER;
             this.bankCode = bankCode;
             this.cardLast4 = cardLast4;
             this.currency = currency;
@@ -87,7 +95,7 @@ public final class BankingSmsParser {
 
     /** El remitente debe coincidir exactamente con PAGOxMOVIL (trim, sin mayúsculas). */
     public static boolean isFromProvider(String sender) {
-        return sender != null && sender.trim().equalsIgnoreCase(PROVIDER);
+        return sender != null && (sender.trim().equalsIgnoreCase(PROVIDER) || sender.trim().equalsIgnoreCase(FINCIMEX_SENDER));
     }
 
     /** Devuelve el evento normalizado o null si el mensaje no es una operación reconocida. */
@@ -97,16 +105,24 @@ public final class BankingSmsParser {
         if (text.isEmpty()) return null;
 
         String upper = text.toUpperCase(Locale.ROOT);
+        if (upper.startsWith("USTED HA RECIBIDO UNA RECARGA DE SALDO MOVIL ")
+            || upper.startsWith("USTED HA RECIBIDO UNA RECARGA DE SALDO MÓVIL ")) return null;
         for (String word : SENSITIVE_WORDS) {
             if (upper.contains(word)) return null;
         }
 
+        Matcher fincimex = FINCIMEX_BALANCE.matcher(text);
+        if (fincimex.matches()) {
+            BigDecimal balance = decimal(fincimex.group(1));
+            return balance == null ? null : new ParsedEvent("balance_snapshot", "FINCIMEX", null, fincimex.group(2).toUpperCase(Locale.ROOT), null, plain(balance), "fincimex-1");
+        }
+
         Matcher real = MET_PURCHASE.matcher(text);
-        if (real.matches()) return realOperation("service_payment", real);
+        if (real.matches()) return enrich(realOperation("mobile_plan_payment", real), text);
         real = MET_MERCHANT_PAYMENT.matcher(text);
-        if (real.matches()) return realOperation("service_payment", real);
+        if (real.matches()) return enrich(realOperation("service_payment", real), text);
         real = MET_SENT.matcher(text);
-        if (real.matches()) return realOperation("transfer_sent", real);
+        if (real.matches()) return enrich(realOperation("transfer_sent", real), text);
         real = MET_BALANCE.matcher(text);
         if (real.matches()) {
             BigDecimal balance = decimal(real.group(1));
@@ -115,7 +131,7 @@ public final class BankingSmsParser {
         real = MET_RECEIVED.matcher(text);
         if (real.matches()) {
             BigDecimal amount = decimal(real.group(1));
-            return amount == null || amount.signum() <= 0 ? null : new ParsedEvent("transfer_received", "UNKNOWN", null, real.group(2).toUpperCase(Locale.ROOT), plain(amount), null, "metropolitano-1");
+            return amount == null || amount.signum() <= 0 ? null : enrich(new ParsedEvent("transfer_received", "UNKNOWN", null, real.group(2).toUpperCase(Locale.ROOT), plain(amount), null, "metropolitano-1"), text);
         }
 
         Matcher card = CARD_SUFFIX.matcher(text);
@@ -157,6 +173,20 @@ public final class BankingSmsParser {
             return withPositiveAmount("refund", bank, cardLast4, matcher);
         }
         return null;
+    }
+
+    private static ParsedEvent enrich(ParsedEvent event, String text) {
+        if (event == null) return null;
+        Matcher ref = Pattern.compile("(?:Nro\\.|No\\.) Transaccion:? ([A-Za-z0-9]{1,100})", Pattern.CASE_INSENSITIVE).matcher(text);
+        if (ref.find()) event.externalReference = ref.group(1);
+        Matcher date = Pattern.compile("Fecha: (\\d{2})/(\\d{2})/(\\d{4})").matcher(text);
+        if (date.find()) {
+            try { event.operationDate = java.time.LocalDate.of(Integer.parseInt(date.group(3)), Integer.parseInt(date.group(2)), Integer.parseInt(date.group(1))).toString(); }
+            catch (java.time.DateTimeException ignored) { return null; }
+        }
+        Matcher detail = Pattern.compile("(?:Ha comprado |Entidad: )(.{1,160}?)(?: Telefono: | Id Compra: )", Pattern.CASE_INSENSITIVE).matcher(text);
+        if (detail.find() && !Pattern.compile("\\d{8,}").matcher(detail.group(1)).find()) event.smsDetail = detail.group(1).trim();
+        return event;
     }
 
     private static ParsedEvent realOperation(String operation, Matcher matcher) {

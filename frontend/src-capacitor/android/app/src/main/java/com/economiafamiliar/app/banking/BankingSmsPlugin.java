@@ -143,8 +143,8 @@ public class BankingSmsPlugin extends Plugin {
             Telephony.Sms.Inbox.BODY,
             Telephony.Sms.Inbox.DATE
         };
-        StringBuilder selection = new StringBuilder("UPPER(TRIM(" + Telephony.Sms.Inbox.ADDRESS + ")) = ?");
-        String[] args = { BankingSmsParser.PROVIDER.toUpperCase(Locale.ROOT) };
+        StringBuilder selection = new StringBuilder("UPPER(TRIM(" + Telephony.Sms.Inbox.ADDRESS + ")) IN (?, ?)");
+        String[] args = { BankingSmsParser.PROVIDER.toUpperCase(Locale.ROOT), BankingSmsParser.FINCIMEX_SENDER };
         if (fromMillis > 0) {
             selection.append(" AND ").append(Telephony.Sms.Inbox.DATE).append(" >= ?");
             args = withExtra(args, String.valueOf(fromMillis));

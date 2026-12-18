@@ -11,22 +11,23 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 /// Only SMS from this provider are ever ingested.
-pub const PROVIDER: &str = "PAGOxMOVIL";
+pub const PROVIDERS: [&str; 2] = ["PAGOXMOVIL", "FINCIMEX"];
 
 /// Operations the API accepts. New operations require real anonymized samples
 /// and a template version validated against them.
-pub const OPERATIONS: [&str; 6] = [
+pub const OPERATIONS: [&str; 7] = [
     "balance_snapshot",
     "transfer_received",
     "transfer_sent",
     "service_payment",
+    "mobile_plan_payment",
     "atm_withdrawal",
     "refund",
 ];
 
 /// Template versions accepted at ingestion. Add a version only after validating
 /// real bank samples; ingestion never turns a template into automatic bookings.
-pub const TEMPLATE_VERSIONS: [&str; 2] = ["demo-1", "metropolitano-1"];
+pub const TEMPLATE_VERSIONS: [&str; 3] = ["demo-1", "metropolitano-1", "fincimex-1"];
 
 #[laravel::input]
 #[validate(anyone)]
@@ -53,6 +54,10 @@ pub struct IngestBankingEvent {
     available_balance: Option<String>,
     #[validate(max_length(100))]
     external_reference: Option<String>,
+    #[validate(max_length(160))]
+    sms_detail: Option<String>,
+    #[validate(max_length(10))]
+    operation_date: Option<String>,
     occurred_at: Option<Timestamp>,
     #[validate(required)]
     sms_received_at: Timestamp,
@@ -72,7 +77,8 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
         return Err(laravel::abort(403));
     }
 
-    if form.provider.trim().to_ascii_uppercase() != "PAGOXMOVIL" {
+    let provider = form.provider.trim().to_ascii_uppercase();
+    if !PROVIDERS.contains(&provider.as_str()) {
         invalid!(provider => "Proveedor no admitido.");
     }
     let bank_code = form.bank_code.trim().to_ascii_uppercase();
@@ -145,12 +151,22 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty());
+    let sms_detail = form.sms_detail.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if let Some(detail) = sms_detail {
+        let uppercase = detail.to_uppercase();
+        if detail.chars().any(|c| c.is_control()) || detail.split(|c: char| !c.is_ascii_digit()).any(|part| part.len() >= 8)
+            || ["CONTRASEÑA", "CONTRASENA", "CLAVE", "TOKEN", "OTP", "PIN", "CVV"].iter().any(|word| uppercase.contains(word)) {
+            invalid!(sms_detail => "Detalle de operación no válido.");
+        }
+    }
+    let operation_date = form.operation_date.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if let Some(date) = operation_date { super::banking_event_reviews::validate_occurred_on(date)?; }
 
     // The hash covers every ingested field, so the same event id with different
     // content is rejected instead of silently replacing the stored event.
     let mut payload = json!({
         "event_id": form.event_id.to_string(),
-        "provider": PROVIDER,
+        "provider": &provider,
         "source": form.source,
         "bank_code": bank_code,
         "card_last4": card_last4,
@@ -167,6 +183,8 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
         payload["card_first6"] = json!(card_first6);
         payload["account_name"] = json!(account_name);
     }
+    if sms_detail.is_some() { payload["sms_detail"] = json!(sms_detail); }
+    if operation_date.is_some() { payload["operation_date"] = json!(operation_date); }
     let payload_hash = hex::encode(Sha256::digest(payload.to_string()));
 
     if let Some(existing) = BankingSmsEvent::first_where(
@@ -225,7 +243,7 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
         let event = create!(BankingSmsEvent {
             device_id: device.id,
             event_id: form.event_id,
-            provider: PROVIDER,
+            provider: &provider,
             source: &form.source,
             bank_code: &bank_code,
             card_first6: card_first6,
@@ -235,6 +253,8 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
             amount_cents: amount_cents,
             available_balance_cents: available_balance_cents,
             external_reference: external_reference,
+            sms_detail: sms_detail,
+            operation_date: operation_date,
             occurred_at: form.occurred_at,
             sms_received_at: form.sms_received_at,
             template_version: &form.template_version,

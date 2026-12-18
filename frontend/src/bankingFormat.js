@@ -6,6 +6,7 @@ export const OPERATIONS = {
   transfer_received: { label: 'Transferencia recibida', kind: 'income' },
   transfer_sent: { label: 'Transferencia enviada', kind: 'expense' },
   service_payment: { label: 'Pago de servicio o compra', kind: 'expense' },
+  mobile_plan_payment: { label: 'Compra de plan móvil', kind: 'expense' },
   atm_withdrawal: { label: 'Extracción de efectivo', kind: 'expense' },
   refund: { label: 'Devolución o reverso', kind: 'income' }
 }

@@ -6,6 +6,21 @@ use serde_json::{Value, json};
 
 const RECEIVED_AT: &str = "2026-12-17T09:00:00-05:00";
 
+#[laravel::test]
+async fn preserves_sms_details_and_rejects_sensitive_content(app: Application) -> laravel::Result<()> {
+    let (_, _, token) = linked_device(&app).await?;
+    let id = "f2a13636-53ef-49d0-878f-c36cd4d9626b";
+    let body = event(id, json!({"sms_detail":"Comercio Central", "operation_date":"2026-11-10", "external_reference":"ABC123"}));
+    ingest(&app, &token, body.clone()).await.assert_accepted();
+    ingest(&app, &token, body).await.assert_ok();
+    let saved = BankingSmsEvent::query().first_or_fail().await?;
+    assert_eq!(saved.sms_detail.as_deref(), Some("Comercio Central"));
+    assert_eq!(saved.operation_date.as_deref(), Some("2026-11-10"));
+    let invalid = event("e2a13636-53ef-49d0-878f-c36cd4d9626b", json!({"sms_detail":"Cuenta 1234567890123456"}));
+    ingest(&app, &token, invalid).await.assert_unprocessable();
+    Ok(())
+}
+
 async fn linked_device(app: &Application) -> laravel::Result<(User, House, String)> {
     let user = create!(User {
         name: "Propietario",
@@ -57,6 +72,18 @@ async fn ingest(app: &Application, token: &str, body: Value) -> TestResponse {
         .header("Authorization", format!("Bearer {token}"))
         .json(body)
         .await
+}
+
+#[laravel::test]
+async fn mobile_plan_payment_stays_pending_review(app: Application) -> laravel::Result<()> {
+    let (_owner, _house, token) = linked_device(&app).await?;
+    let id = "12a13636-53ef-49d0-878f-c36cd4d9626b";
+    ingest(&app, &token, event(id, json!({"operation": "mobile_plan_payment", "amount": "25.00", "template_version": "metropolitano-1"}))).await.assert_accepted();
+    let events = BankingSmsEvent::query().get().await?;
+    let saved = events.iter().find(|event| event.event_id.to_string() == id).expect("evento guardado");
+    assert_eq!(saved.status, "pending_review");
+    assert!(saved.transaction_id.is_none());
+    Ok(())
 }
 
 #[laravel::test]
