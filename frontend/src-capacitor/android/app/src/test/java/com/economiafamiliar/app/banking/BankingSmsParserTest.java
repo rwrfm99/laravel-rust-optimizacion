@@ -14,6 +14,32 @@ import org.junit.Test;
 public class BankingSmsParserTest {
 
     @Test
+    public void parsesMerchantPaymentUsingPaidAmount() {
+        var event = BankingSmsParser.parse("Banco Metropolitano: Pago completado. Fecha: 31/10/2026 Entidad: Comercio: Area A Id Compra: 123456 Importe: 100.00 CUP Importe pagado: 95.00 CUP No. Transaccion: ABC123 Saldo disponible: CR 20.00 CUP");
+        assertEquals("service_payment", event.operation);
+        assertEquals("95.00", event.amount);
+        assertEquals("20.00", event.balance);
+        assertEquals("metropolitano-1", event.templateVersion);
+        assertNull(BankingSmsParser.parse("Banco Metropolitano: Pago completado. Fecha: 31/10/2026 Entidad: Comercio Id Compra: 123 Importe: 100.00 CUP Importe pagado: 95.00 CUP No. Transaccion: ABC Saldo disponible: CR 20.00 USD"));
+    }
+
+    @Test
+    public void parsesMetropolitanMessagesWithoutExposingAccounts() {
+        var purchase = BankingSmsParser.parse("Banco Metropolitano: La compra del Plan fue completado. Ha comprado Plan de Voz de 40 minutos x 250 CUP Telefono: 12345678. Importe: 250.00 Importe Pagado: 225.00 CUP Nro. Transaccion: ABC123 Saldo disponible: CR 5733.21 CUP.");
+        assertEquals("service_payment", purchase.operation);
+        assertEquals("225.00", purchase.amount);
+        assertNull(purchase.cardLast4);
+        var sent = BankingSmsParser.parse("Banco Metropolitano: La Transferencia fue completada. Fecha: 10/11/2026 Beneficiario: 9227XXXXXXXX8188 Ordenante: CUP Monto: 1000.00 CUP Nro. Transaccion: ABC123 Saldo restante: CR 4652.21 CUP");
+        assertEquals("transfer_sent", sent.operation);
+        assertEquals("1000.00", sent.amount);
+        var balance = BankingSmsParser.parse("Banco Metropolitano: La consulta de saldo fue completada. Saldo Contable: CR 3.32 CUP Saldo Disponible: CR 3.32 CUP");
+        assertEquals("3.32", balance.balance);
+        var received = BankingSmsParser.parse("El titular del telefono 12345678 le ha realizado una transferencia a la cuenta 1234567890123456 de 4000.00 CUP. Nro. Transaccion ABC123. Fecha: 11/12/2026.");
+        assertEquals("transfer_received", received.operation);
+        assertNull(received.cardLast4);
+    }
+
+    @Test
     public void parsesBalanceSnapshotWithoutAmount() {
         BankingSmsParser.ParsedEvent event = BankingSmsParser.parse("SALDO DISPONIBLE: 28500.00 CUP");
         assertEquals("balance_snapshot", event.operation);

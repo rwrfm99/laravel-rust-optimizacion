@@ -58,13 +58,19 @@ public class BankingSmsReceiver extends BroadcastReceiver {
         if (!BankingSmsParser.isFromProvider(sender)) {
             return;
         }
-        BankingSmsParser.ParsedEvent event = BankingSmsParser.parse(body.toString());
-        if (event == null) {
+        java.util.List<BankingSmsParser.ParsedEvent> events = BankingAccountBalances.parse(body.toString());
+        if (events.isEmpty()) {
+            BankingSmsParser.ParsedEvent event = BankingSmsParser.parse(body.toString());
+            if (event != null) events.add(event);
+        }
+        if (events.isEmpty()) {
             return;
         }
-        String eventUuid = java.util.UUID.randomUUID().toString();
-        String payload = BankingSmsEventJson.build(event, "android_sms", messages[0].getTimestampMillis(), eventUuid);
-        storage.enqueue(eventUuid, payload);
+        for (BankingSmsParser.ParsedEvent event : events) {
+            String eventUuid = java.util.UUID.randomUUID().toString();
+            String payload = BankingSmsEventJson.build(event, "android_sms", messages[0].getTimestampMillis(), eventUuid);
+            storage.enqueue(eventUuid, payload);
+        }
         BankingSmsWorker.schedule(context);
     }
 }

@@ -26,7 +26,7 @@ pub const OPERATIONS: [&str; 6] = [
 
 /// Template versions accepted at ingestion. Add a version only after validating
 /// real bank samples; ingestion never turns a template into automatic bookings.
-pub const TEMPLATE_VERSIONS: [&str; 1] = ["demo-1"];
+pub const TEMPLATE_VERSIONS: [&str; 2] = ["demo-1", "metropolitano-1"];
 
 #[laravel::input]
 #[validate(anyone)]

@@ -29,7 +29,7 @@ public final class BankingSmsEventJson {
             // Las plantillas demo-1 no incluyen fecha de operación: no se inventa.
             json.put("occurred_at", JSONObject.NULL);
             json.put("sms_received_at", iso(receivedAtMillis));
-            json.put("template_version", BankingSmsParser.TEMPLATE_VERSION);
+            json.put("template_version", event.templateVersion);
             return json.toString();
         } catch (org.json.JSONException error) {
             throw new IllegalStateException("No se pudo construir el evento", error);

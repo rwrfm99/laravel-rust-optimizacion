@@ -14,6 +14,7 @@ import { disconnectBankingSms, isBankingSmsAvailable } from './services/banking-
 const API_BASE = Capacitor.isNativePlatform() ? (import.meta.env.VITE_API_BASE_URL || '') : ''
 
 const user = ref(null), page = ref('inicio'), loading = ref(true), busy = ref(false)
+const csrfToken = ref('')
 const dialog = ref(''), error = ref(''), notice = ref(''), users = ref([]), roles = ref([])
 const login = reactive({ email: '', password: '' })
 const form = reactive({ name: '', email: '', password: '', role: 'usuario' })
@@ -38,11 +39,14 @@ const initials = computed(() => (user.value?.name || 'U').split(' ').slice(0, 2)
 
 async function api(path, options = {}) {
   const cookie = document.cookie.split('; ').find(x => x.startsWith('XSRF-TOKEN='))
-  const token = cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : ''
-  const response = await fetch(`${API_BASE}/api${path}`, { credentials: API_BASE ? 'include' : 'same-origin', ...options, headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token, ...options.headers } })
+  const csrfHeader = csrfToken.value
+    ? { 'X-CSRF-TOKEN': csrfToken.value }
+    : { 'X-XSRF-TOKEN': cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : '' }
+  const response = await fetch(`${API_BASE}/api${path}`, { credentials: API_BASE ? 'include' : 'same-origin', ...options, headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...csrfHeader, ...options.headers } })
   const isJson = response.headers.get('content-type')?.toLowerCase().includes('application/json')
   const data = isJson ? await response.json().catch(() => null) : null
   if (!response.ok || !data) throw new Error((data?.errors && Object.values(data.errors).flat().join(' ')) || data?.message || 'No se pudo conectar con la API. Comprueba la URL del servidor y vuelve a intentarlo.')
+  if (data.csrf_token) csrfToken.value = data.csrf_token
   return data
 }
 async function run(action) {

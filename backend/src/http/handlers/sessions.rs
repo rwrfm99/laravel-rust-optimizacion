@@ -17,7 +17,10 @@ pub struct Login {
 }
 
 pub async fn show(auth: Auth<User>) -> laravel::Result<Json<Value>> {
-    Ok(Json(json!({ "user": auth.user().await? })))
+    Ok(Json(json!({
+        "user": auth.user().await?,
+        "csrf_token": laravel::session::csrf_token()?,
+    })))
 }
 
 pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Json<Value>> {
@@ -32,10 +35,16 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
         }
     };
     rate_limit::clear(&key).await?;
-    Ok(Json(json!({ "user": user })))
+    Ok(Json(json!({
+        "user": user,
+        "csrf_token": laravel::session::csrf_token()?,
+    })))
 }
 
 pub async fn destroy(auth: Auth<User>) -> laravel::Result<Json<Value>> {
     auth.logout().await?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(json!({
+        "ok": true,
+        "csrf_token": laravel::session::csrf_token()?,
+    })))
 }

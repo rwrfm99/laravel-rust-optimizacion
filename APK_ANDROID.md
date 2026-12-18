@@ -147,11 +147,15 @@ La app híbrida necesita saber a dónde llamar. Hay dos modos:
      `http://10.0.2.2:5173`.
    - El worker nativo recibe esta misma URL (`window.location.origin`) al
      vincular el dispositivo.
-2. **Modo producción (recursos empaquetados):** compile con
-   `VITE_API_BASE_URL=https://api.su-dominio.com` (backend con HTTPS válido,
-   mismo origen o CORS explícito con credenciales). No deshabilite la
-   validación TLS. La APK debug incluye `usesCleartextTraffic` para el backend
-   HTTP local; **elimínelo para distribución** y use HTTPS.
+2. **Modo independiente (frontend empaquetado):** quite `server.url` de
+   `frontend/capacitor.config.json`; el build incluye el frontend y solo llama
+   al backend. Configure `VITE_API_BASE_URL` con la URL de la API y
+   `server.hostname` con el host de esa API. En una red local con HTTP, use el
+   mismo host en ambos para que el navegador de Android comparta la sesión; el
+   backend debe permitir el origen de la app en CORS. Para una API pública,
+   use HTTPS válido. Si la app y la API están en sitios distintos, configure
+   `SESSION_SAME_SITE=none` en el backend. El token CSRF se obtiene desde
+   `/api/session`.
 
 ## 4. Sincronización PAGOxMOVIL
 

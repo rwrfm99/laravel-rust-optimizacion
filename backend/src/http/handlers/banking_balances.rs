@@ -24,8 +24,8 @@ pub async fn index(auth: Authenticated<User>) -> laravel::Result<Json<Value>> {
             .await?;
         let mut seen = HashSet::new();
         for snapshot in snapshots {
-            let key = (snapshot.currency.clone(), snapshot.card_last4.clone());
-            if !seen.insert(key) {
+            let key = (snapshot.bank_code.clone(), snapshot.currency.clone(), snapshot.card_last4.clone());
+            if snapshot.card_last4.is_some() && !seen.insert(key) {
                 continue;
             }
             let mut item = json!(snapshot);

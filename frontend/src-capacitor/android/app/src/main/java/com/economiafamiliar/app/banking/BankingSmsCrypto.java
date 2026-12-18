@@ -5,7 +5,6 @@ import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
 import java.security.GeneralSecurityException;
-import java.security.SecureRandom;
 import java.security.UnrecoverableKeyException;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -28,10 +27,10 @@ public final class BankingSmsCrypto {
 
     public static String encrypt(String plain) throws GeneralSecurityException {
         try {
-            byte[] iv = new byte[IV_LENGTH_BYTES];
-            new SecureRandom().nextBytes(iv);
             Cipher cipher = Cipher.getInstance(KeyProperties.KEY_ALGORITHM_AES + "/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, key(), new GCMParameterSpec(GCM_TAG_BITS, iv));
+            cipher.init(Cipher.ENCRYPT_MODE, key());
+            byte[] iv = cipher.getIV();
+            if (iv == null || iv.length != IV_LENGTH_BYTES) throw new GeneralSecurityException("IV de cifrado inválido");
             byte[] encrypted = cipher.doFinal(plain.getBytes("UTF-8"));
             byte[] output = new byte[iv.length + encrypted.length];
             System.arraycopy(iv, 0, output, 0, iv.length);

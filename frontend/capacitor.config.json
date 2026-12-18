@@ -3,7 +3,8 @@
   "appName": "Economí Familiar",
   "webDir": "dist",
   "server": {
-    "androidScheme": "http"
+    "androidScheme": "http",
+    "hostname": "10.11.9.242"
   },
   "android": {
     "path": "src-capacitor/android"

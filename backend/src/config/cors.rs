@@ -10,6 +10,7 @@ fn cors(env: &Env) -> Cors {
     let mut origins = vec![
         "http://localhost".to_owned(),
         "https://localhost".to_owned(),
+        "capacitor://localhost".to_owned(),
         "http://localhost:5173".to_owned(),
         "http://127.0.0.1:5173".to_owned(),
     ];
@@ -23,6 +24,16 @@ fn cors(env: &Env) -> Cors {
             origins.push(format!("http://{host}"));
             origins.push(format!("http://{host}:5173"));
         }
+    }
+
+    if let Some(extra_origins) = env.get::<String>("CORS_ALLOWED_ORIGINS") {
+        origins.extend(
+            extra_origins
+                .split(',')
+                .map(str::trim)
+                .filter(|origin| !origin.is_empty())
+                .map(str::to_owned),
+        );
     }
 
     Cors {

@@ -87,7 +87,12 @@ public class BankingSmsPlugin extends Plugin {
             call.reject("Faltan datos de vinculación del dispositivo.");
             return;
         }
-        storage().configure(apiBaseUrl, deviceId.longValue(), token);
+        try {
+            storage().configure(apiBaseUrl, deviceId.longValue(), token);
+        } catch (RuntimeException error) {
+            call.reject("No se pudo guardar la configuración segura del dispositivo.");
+            return;
+        }
         JSObject data = new JSObject();
         data.put("ok", true);
         call.resolve(data);
@@ -159,17 +164,20 @@ public class BankingSmsPlugin extends Plugin {
         );
         try {
             while (cursor != null && cursor.moveToNext()) {
-                BankingSmsParser.ParsedEvent event = BankingSmsParser.parse(cursor.getString(2));
-                if (event == null) {
+                java.util.List<BankingSmsParser.ParsedEvent> events = BankingAccountBalances.parse(cursor.getString(2));
+                if (events.isEmpty()) {
+                    BankingSmsParser.ParsedEvent event = BankingSmsParser.parse(cursor.getString(2));
+                    if (event != null) events.add(event);
+                }
+                if (events.isEmpty()) {
                     skipped++;
                     continue;
                 }
-                String eventUuid = UUID.randomUUID().toString();
-                storage.enqueue(
-                    eventUuid,
-                    BankingSmsEventJson.build(event, "android_sms_history", cursor.getLong(3), eventUuid)
-                );
-                imported++;
+                for (BankingSmsParser.ParsedEvent event : events) {
+                    String eventUuid = UUID.randomUUID().toString();
+                    storage.enqueue(eventUuid, BankingSmsEventJson.build(event, "android_sms_history", cursor.getLong(3), eventUuid));
+                    imported++;
+                }
             }
         } finally {
             if (cursor != null) cursor.close();

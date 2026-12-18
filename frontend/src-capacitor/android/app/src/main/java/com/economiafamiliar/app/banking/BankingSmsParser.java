@@ -43,6 +43,16 @@ public final class BankingSmsParser {
         Pattern.compile("^RETIRO EN CAJERO: (" + AMOUNT + ") (" + CURRENCY + ")$");
     private static final Pattern REFUND =
         Pattern.compile("^REVERSO: (" + AMOUNT + ") (" + CURRENCY + ")$");
+    private static final Pattern MET_PURCHASE = Pattern.compile(
+        "^Banco Metropolitano: La compra del Plan fue completado\\. Ha comprado .+? Telefono: [0-9]+\\. Importe: " + AMOUNT + " Importe Pagado: (" + AMOUNT + ") (" + CURRENCY + ") Nro\\. Transaccion: [A-Za-z0-9]+ Saldo disponible: CR (" + AMOUNT + ") (" + CURRENCY + ")\\.?$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MET_MERCHANT_PAYMENT = Pattern.compile(
+        "^Banco Metropolitano: Pago completado\\. Fecha: \\d{2}/\\d{2}/\\d{4} Entidad: .+? Id Compra: [A-Za-z0-9]+ Importe: " + AMOUNT + " [A-Z]{3} Importe pagado: (" + AMOUNT + ") (" + CURRENCY + ") No\\. Transaccion: [A-Za-z0-9]+ Saldo disponible: CR (" + AMOUNT + ") (" + CURRENCY + ")\\.?$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MET_SENT = Pattern.compile(
+        "^Banco Metropolitano: La Transferencia fue completada\\. Fecha: \\d{2}/\\d{2}/\\d{4} Beneficiario: [A-Za-z0-9]+ Ordenante: [A-Z]{3} Monto: (" + AMOUNT + ") (" + CURRENCY + ") Nro\\. Transaccion: [A-Za-z0-9]+ Saldo restante: CR (" + AMOUNT + ") (" + CURRENCY + ")\\.?$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MET_BALANCE = Pattern.compile(
+        "^Banco Metropolitano: La consulta de saldo fue completada\\. Saldo Contable: CR " + AMOUNT + " [A-Z]{3} Saldo Disponible: CR (" + AMOUNT + ") (" + CURRENCY + ")\\.?$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MET_RECEIVED = Pattern.compile(
+        "^El titular del telefono [0-9]+ le ha realizado una transferencia a la cuenta [0-9]+ de (" + AMOUNT + ") (" + CURRENCY + ")\\. Nro\\. Transaccion [A-Za-z0-9]+\\. Fecha: \\d{2}/\\d{2}/\\d{4}\\.?$", Pattern.CASE_INSENSITIVE);
 
     /** Evento financiero normalizado, sin el texto crudo del SMS. */
     public static final class ParsedEvent {
@@ -54,14 +64,20 @@ public final class BankingSmsParser {
         public final String amount;
         /** Saldo disponible informado como cadena, o null. */
         public final String balance;
+        public final String templateVersion;
 
         ParsedEvent(String operation, String bankCode, String cardLast4, String currency, String amount, String balance) {
+            this(operation, bankCode, cardLast4, currency, amount, balance, TEMPLATE_VERSION);
+        }
+
+        ParsedEvent(String operation, String bankCode, String cardLast4, String currency, String amount, String balance, String templateVersion) {
             this.operation = operation;
             this.bankCode = bankCode;
             this.cardLast4 = cardLast4;
             this.currency = currency;
             this.amount = amount;
             this.balance = balance;
+            this.templateVersion = templateVersion;
         }
     }
 
@@ -81,6 +97,23 @@ public final class BankingSmsParser {
         String upper = text.toUpperCase(Locale.ROOT);
         for (String word : SENSITIVE_WORDS) {
             if (upper.contains(word)) return null;
+        }
+
+        Matcher real = MET_PURCHASE.matcher(text);
+        if (real.matches()) return realOperation("service_payment", real);
+        real = MET_MERCHANT_PAYMENT.matcher(text);
+        if (real.matches()) return realOperation("service_payment", real);
+        real = MET_SENT.matcher(text);
+        if (real.matches()) return realOperation("transfer_sent", real);
+        real = MET_BALANCE.matcher(text);
+        if (real.matches()) {
+            BigDecimal balance = decimal(real.group(1));
+            return balance == null ? null : new ParsedEvent("balance_snapshot", "BANMET", null, real.group(2).toUpperCase(Locale.ROOT), null, plain(balance), "metropolitano-1");
+        }
+        real = MET_RECEIVED.matcher(text);
+        if (real.matches()) {
+            BigDecimal amount = decimal(real.group(1));
+            return amount == null || amount.signum() <= 0 ? null : new ParsedEvent("transfer_received", "UNKNOWN", null, real.group(2).toUpperCase(Locale.ROOT), plain(amount), null, "metropolitano-1");
         }
 
         Matcher card = CARD_SUFFIX.matcher(text);
@@ -122,6 +155,13 @@ public final class BankingSmsParser {
             return withPositiveAmount("refund", bank, cardLast4, matcher);
         }
         return null;
+    }
+
+    private static ParsedEvent realOperation(String operation, Matcher matcher) {
+        BigDecimal amount = decimal(matcher.group(1));
+        BigDecimal balance = decimal(matcher.group(3));
+        if (amount == null || amount.signum() <= 0 || balance == null || !matcher.group(2).equalsIgnoreCase(matcher.group(4))) return null;
+        return new ParsedEvent(operation, "BANMET", null, matcher.group(2).toUpperCase(Locale.ROOT), plain(amount), plain(balance), "metropolitano-1");
     }
 
     private static ParsedEvent withPositiveAmount(String operation, String bank, String cardLast4, Matcher matcher) {
