@@ -129,7 +129,7 @@ pub async fn store(
         db::query!("SELECT id FROM houses WHERE id = {house_id} FOR UPDATE")
             .scalar::<i64>()
             .await?;
-        let category_key = resolve_category(&form, None).await?;
+        let category_key = resolve_category(&form, None, auth.id).await?;
         ensure_room(house.id, &form.month).await?;
         let line = create!(PlanLine {
             house_id: house.id,
@@ -176,7 +176,7 @@ pub async fn update(auth: Authenticated<User>, form: ValidRequest<PlanLineInput>
         db::query!("INSERT INTO plan_months (house_id, month) VALUES ({house_id}, {new_month}) ON CONFLICT DO NOTHING")
             .statement()
             .await?;
-        let category_key = resolve_category(&form, Some(&line)).await?;
+        let category_key = resolve_category(&form, Some(&line), auth.id).await?;
         if line.month != form.month {
             ensure_room(house.id, &form.month).await?;
         }
@@ -252,7 +252,7 @@ fn category_kind(group: &str) -> Option<&'static str> {
     }
 }
 
-async fn resolve_category(form: &PlanLineInput, current: Option<&PlanLine>) -> laravel::Result<Option<String>> {
+async fn resolve_category(form: &PlanLineInput, current: Option<&PlanLine>, owner_user_id: u64) -> laravel::Result<Option<String>> {
     let kind = category_kind(&form.group);
     let key = match &form.category_key {
         Sometimes::Missing => {
@@ -266,11 +266,11 @@ async fn resolve_category(form: &PlanLineInput, current: Option<&PlanLine>) -> l
     let Some(kind) = kind else {
         laravel::validation::invalid!(category_key => "La reserva de ahorro no lleva categoría.");
     };
+    super::catalog::ensure_user_catalog(owner_user_id).await?;
     if !Category::query()
-        .filter(Category::key.eq(key) & Category::kind.eq(kind))
+        .filter(Category::key.eq(key) & Category::kind.eq(kind) & Category::owner_user_id.eq(Some(owner_user_id)))
         .exists()
-        .await?
-    {
+        .await? {
         laravel::validation::invalid!(category_key => "Selecciona una categoría válida para este tipo de concepto.");
     }
     Ok(Some(key.clone()))

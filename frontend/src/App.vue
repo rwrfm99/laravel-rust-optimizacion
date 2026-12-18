@@ -1,8 +1,7 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import Finance from './Finance.vue'
 import Nomenclators from './Nomenclators.vue'
-import HouseAccess from './HouseAccess.vue'
 import Banking from './Banking.vue'
 import logo from './sp-system-logo.png'
 import { useQuasar } from 'quasar'
@@ -13,12 +12,17 @@ import { disconnectBankingSms, isBankingSmsAvailable } from './services/banking-
 // La URL absoluta se reserva para la app nativa, que no comparte el origen web.
 const API_BASE = Capacitor.isNativePlatform() ? (import.meta.env.VITE_API_BASE_URL || '') : ''
 
-const user = ref(null), page = ref('inicio'), loading = ref(true), busy = ref(false)
+const routePages = new Set(['inicio', 'movimientos', 'presupuestos', 'prestamos', 'deudas', 'financiamientos', 'bancos', 'casas', 'nomencladores', 'admin'])
+const adminPages = new Set(['admin'])
+function pageFromUrl() {
+  const candidate = window.location.hash.match(/^#\/([^/?#]+)/)?.[1]
+  return routePages.has(candidate) ? candidate : 'inicio'
+}
+const user = ref(null), page = ref(pageFromUrl()), loading = ref(true), busy = ref(false)
 const csrfToken = ref('')
-const dialog = ref(''), error = ref(''), notice = ref(''), users = ref([]), roles = ref([])
+const dialog = ref(''), error = ref(''), notice = ref(''), users = ref([]), registrationPending = ref(false)
 const login = reactive({ email: '', password: '' })
-const form = reactive({ name: '', email: '', password: '', role: 'usuario' })
-const roleName = ref('')
+const registration = reactive({ name: '', email: '', password: '' })
 const drawer = ref(false)
 const $q = useQuasar()
 const financePages = ['inicio', 'movimientos', 'presupuestos', 'prestamos', 'deudas', 'financiamientos', 'casas']
@@ -31,8 +35,8 @@ const navigation = [
   { key: 'financiamientos', label: 'Financiamientos', icon: 'payments' },
   { key: 'bancos', label: 'Bancos', icon: 'account_balance' },
   { key: 'casas', label: 'Casas', icon: 'home_work' },
-  { key: 'nomencladores', label: 'Nomencladores', icon: 'category', admin: true },
-  { key: 'admin', label: 'Usuarios y roles', icon: 'manage_accounts', admin: true }
+  { key: 'nomencladores', label: 'Nomencladores', icon: 'category' },
+  { key: 'admin', label: 'Usuarios', icon: 'manage_accounts', admin: true }
 ]
 const isAdmin = computed(() => user.value?.role === 'admin')
 const initials = computed(() => (user.value?.name || 'U').split(' ').slice(0, 2).map(x => x[0]).join('').toUpperCase())
@@ -55,11 +59,31 @@ async function run(action) {
 }
 function openDialog(name) { error.value = ''; dialog.value = name }
 async function refresh() {
-  const [u, r] = await Promise.all([api('/users'), api('/roles')])
-  users.value = u.users; roles.value = r.roles
+  const u = await api('/users')
+  users.value = u.users
 }
-async function admin() { page.value = 'admin'; await run(refresh) }
-function navigate(target) { if (target === 'admin') void admin(); else page.value = target; if ($q.screen.lt.md) drawer.value = false }
+function setPage(target, replace = false) {
+  if (!routePages.has(target)) return
+  page.value = target
+  const hash = `#/${target}`
+  if (window.location.hash !== hash) {
+    const url = `${window.location.pathname}${window.location.search}${hash}`
+    window.history[replace ? 'replaceState' : 'pushState'](null, '', url)
+  }
+}
+function restorePageFromUrl() {
+  const target = pageFromUrl()
+  if (user.value && adminPages.has(target) && !isAdmin.value) { setPage('inicio', true); return }
+  page.value = target
+  if (target === 'admin' && isAdmin.value) void run(refresh)
+}
+async function admin() { setPage('admin'); await run(refresh) }
+function navigate(target) {
+  if (adminPages.has(target) && !isAdmin.value) return
+  if (target === 'admin') void admin()
+  else setPage(target)
+  if ($q.screen.lt.md) drawer.value = false
+}
 async function signIn() { await run(async () => {
   const result = await api('/session', { method: 'POST', body: JSON.stringify(login) })
   // Evita mostrar éxito cuando el WebView responde con su página local en vez
@@ -67,25 +91,31 @@ async function signIn() { await run(async () => {
   const authenticatedUser = result.user ?? (await api('/session')).user
   if (!authenticatedUser?.id) throw new Error('La sesión no quedó activa. Comprueba la conexión con el servidor e inténtalo de nuevo.')
   user.value = authenticatedUser
-  page.value = 'inicio'
+  if (adminPages.has(page.value) && !isAdmin.value) setPage('inicio', true)
+  else if (page.value === 'admin') await refresh()
   login.password = ''; dialog.value = ''; notice.value = 'Sesión iniciada correctamente.'
 }) }
 async function signOut() { await run(async () => {
   // Al cerrar sesión se detiene la captura y se limpian los pendientes locales
   // del plugin bancario; la revocación de dispositivos queda en Bancos.
   if (isBankingSmsAvailable()) await disconnectBankingSms().catch(() => {})
-  await api('/session', { method: 'DELETE' }); user.value = null; users.value = []; roles.value = []; page.value = 'inicio'; notice.value = 'Sesión cerrada.'
+  await api('/session', { method: 'DELETE' }); user.value = null; users.value = []; setPage('inicio', true); notice.value = 'Sesión cerrada.'
 }) }
-async function createUser() { await run(async () => {
-  await api('/users', { method: 'POST', body: JSON.stringify(form) }); Object.assign(form, { name: '', email: '', password: '', role: 'usuario' }); dialog.value = ''; await refresh(); notice.value = 'Usuario creado correctamente.'
+async function register() { await run(async () => {
+  await api('/register', { method: 'POST', body: JSON.stringify(registration) })
+  Object.assign(registration, { name: '', email: '', password: '' }); dialog.value = ''; registrationPending.value = true
 }) }
-async function createRole() { await run(async () => {
-  await api('/roles', { method: 'POST', body: JSON.stringify({ name: roleName.value }) }); roleName.value = ''; dialog.value = ''; await refresh(); notice.value = 'Rol creado correctamente.'
+async function changeStatus(row) { await run(async () => {
+  await api(`/users/${row.id}/status`, { method: 'PATCH', body: JSON.stringify({ active: !row.active }) }); await refresh(); notice.value = 'Estado de la cuenta actualizado.'
 }) }
-async function changeRole(row, role) { if (role === row.role) return; await run(async () => {
-  await api(`/users/${row.id}/role`, { method: 'PUT', body: JSON.stringify({ role }) }); await refresh(); notice.value = 'Rol actualizado correctamente.'
-}) }
-onMounted(async () => { await run(async () => { user.value = (await api('/session')).user }); loading.value = false })
+onMounted(async () => {
+  window.addEventListener('popstate', restorePageFromUrl)
+  await run(async () => { user.value = (await api('/session')).user })
+  if (user.value && adminPages.has(page.value) && !isAdmin.value) setPage('inicio', true)
+  else if (user.value && page.value === 'admin') await run(refresh)
+  loading.value = false
+})
+onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
 </script>
 
 <template>
@@ -135,26 +165,23 @@ onMounted(async () => { await run(async () => { user.value = (await api('/sessio
     <q-page-container><q-page class="page-wrap" :class="{ 'summary-page': user }"><div class="content">
       <q-banner v-if="error && !dialog" class="message error-message" rounded><template #avatar><q-icon name="error_outline" /></template>{{ error }}<template #action><q-btn flat round icon="close" @click="error = ''" /></template></q-banner>
       <q-banner v-if="notice" class="message success-message" rounded><template #avatar><q-icon name="check_circle_outline" /></template>{{ notice }}<template #action><q-btn flat round icon="close" @click="notice = ''" /></template></q-banner>
-      <Finance v-if="user" v-show="financePages.includes(page)" :api="api" :is-admin="isAdmin" :user-id="user.id" :section="page" @show-debts="navigate('deudas')" @show-loans="navigate('prestamos')" @show-financings="navigate('financiamientos')" />
-      <Nomenclators v-if="user && isAdmin && page === 'nomencladores'" :api="api" />
+      <Finance v-if="user" v-show="financePages.includes(page)" :api="api" :user-id="user.id" :section="page" @show-debts="navigate('deudas')" @show-loans="navigate('prestamos')" @show-financings="navigate('financiamientos')" />
+      <Nomenclators v-if="user && page === 'nomencladores'" :api="api" />
       <Banking v-if="user && page === 'bancos'" :api="api" />
-      <template v-if="!user"><div class="eyebrow"><span></span> TU ESPACIO DE TRABAJO</div><h1>Todo comienza aquí<span class="accent">.</span></h1><p class="lead">Un lugar sencillo para organizar el acceso a tu aplicación.</p>
+      <template v-if="!user"><div class="eyebrow"><span></span> TU ESPACIO DE TRABAJO</div><h1>Todo comienza aquí<span class="accent">.</span></h1><p class="lead">Organiza las finanzas de tus casas en un espacio privado.</p>
+        <q-banner v-if="registrationPending" class="message success-message" rounded>Tu cuenta se creó y está pendiente de activación por un administrador. Podrás iniciar sesión cuando se active.</q-banner>
         <div class="welcome-card"><div class="welcome-icon"><q-icon name="waving_hand" size="28px" /></div><div><div class="card-kicker">BIENVENIDO</div><h2>{{ user ? `Hola, ${user.name}` : 'Bienvenido a tu panel' }}</h2><p>{{ user ? 'Tu sesión está activa. Usa el menú de usuario para acceder a las opciones disponibles.' : 'Inicia sesión para acceder a tu espacio de trabajo y a las herramientas disponibles.' }}</p>
-          <q-btn v-if="!user" unelevated no-caps class="primary-button" label="Iniciar sesión" icon-right="arrow_forward" @click="openDialog('login')" /><q-btn v-else-if="isAdmin" unelevated no-caps class="primary-button" label="Administrar usuarios" icon-right="arrow_forward" @click="admin" />
+          <div class="heading-actions"><q-btn v-if="!user" unelevated no-caps class="primary-button" label="Iniciar sesión" icon-right="arrow_forward" @click="openDialog('login')" /><q-btn v-if="!user" outline no-caps class="secondary-button" label="Crear cuenta" icon="person_add" @click="openDialog('register')" /><q-btn v-else-if="isAdmin" unelevated no-caps class="primary-button" label="Administrar usuarios" icon-right="arrow_forward" @click="admin" /></div>
         </div></div><div class="footnote"><q-icon name="lock_outline" size="17px" /> Acceso protegido para tu equipo</div>
       </template>
-      <template v-else-if="isAdmin && page === 'admin'"><div class="section-heading compact-heading"><h1>Usuarios y roles</h1><div class="heading-actions"><q-btn outline no-caps class="secondary-button" icon="add" label="Crear rol" @click="openDialog('role')" /><q-btn unelevated no-caps class="primary-button" icon="add" label="Crear usuario" @click="openDialog('user')" /></div></div>
-        <div class="stats-row"><div class="stat-card"><q-icon name="group" /><div><span>USUARIOS</span><strong>{{ users.length }}</strong></div></div><div class="stat-card"><q-icon name="badge" /><div><span>ROLES DISPONIBLES</span><strong>{{ roles.length }}</strong></div></div></div>
-        <div class="table-card"><div class="table-heading"><div><h2>Usuarios del equipo</h2><p>Consulta y actualiza los roles asignados.</p></div><q-badge class="count-badge">{{ users.length }} usuarios</q-badge></div><div class="table-scroll"><table><thead><tr><th>USUARIO</th><th>ROL ASIGNADO</th><th>ACCESO</th></tr></thead><tbody><tr v-for="row in users" :key="row.id"><td><div class="person-cell"><q-avatar size="38px" class="avatar">{{ row.name.charAt(0).toUpperCase() }}</q-avatar><div><strong>{{ row.name }}</strong><span>{{ row.email }}</span></div></div></td><td><q-select outlined dense :model-value="row.role" :options="roles.map(role => role.name)" :disable="busy || row.id === user.id" class="role-select" @update:model-value="changeRole(row, $event)" /></td><td><span class="access-label"><i></i> {{ row.role === 'admin' ? 'Administrador' : 'Usuario' }}</span></td></tr><tr v-if="!users.length"><td colspan="3" class="empty">No hay usuarios para mostrar.</td></tr></tbody></table></div></div>
-        <HouseAccess :api="api" :users="users" />
-        <p class="admin-note"><q-icon name="info_outline" size="18px" /> El rol <strong>admin</strong> permite administrar usuarios y roles. Los demás roles identifican a los usuarios.</p>
+      <template v-else-if="isAdmin && page === 'admin'"><div class="section-heading compact-heading"><h1>Activación de usuarios</h1></div>
+        <div class="table-card"><div class="table-heading"><div><h2>Cuentas registradas</h2><p>Activa el acceso o suspende una cuenta.</p></div><q-badge class="count-badge">{{ users.length }} usuarios</q-badge></div><div class="table-scroll"><table><thead><tr><th>USUARIO</th><th>ROL</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody><tr v-for="row in users" :key="row.id"><td><div class="person-cell"><q-avatar size="38px" class="avatar">{{ row.name.charAt(0).toUpperCase() }}</q-avatar><div><strong>{{ row.name }}</strong><span>{{ row.email }}</span></div></div></td><td>{{ row.role === 'admin' ? 'Administrador' : 'Usuario' }}</td><td><span class="access-label">{{ row.active ? 'Activo' : 'Pendiente / desactivado' }}</span></td><td><q-btn unelevated no-caps :color="row.active ? 'negative' : 'positive'" :label="row.active ? 'Desactivar' : 'Activar'" :disable="busy || row.id === user.id" @click="changeStatus(row)" /></td></tr><tr v-if="!users.length"><td colspan="4" class="empty">No hay usuarios para mostrar.</td></tr></tbody></table></div></div>
       </template>
     </div></q-page></q-page-container>
 
-    <q-dialog :model-value="!!dialog" @update:model-value="v => { if (!v) dialog = '' }"><q-card class="dialog-card"><q-card-section class="dialog-header"><div><div class="card-kicker">{{ dialog === 'login' ? 'BIENVENIDO DE NUEVO' : 'EQUIPO' }}</div><h2>{{ dialog === 'login' ? 'Iniciar sesión' : dialog === 'user' ? 'Crear usuario' : 'Crear rol' }}</h2><p>{{ dialog === 'login' ? 'Introduce tus datos para continuar.' : dialog === 'user' ? 'Completa los datos de la nueva cuenta.' : 'Los nuevos roles identifican usuarios; solo admin administra el equipo.' }}</p></div><q-btn flat round dense icon="close" @click="dialog = ''" /></q-card-section><q-card-section><q-banner v-if="error" class="dialog-error" rounded>{{ error }}</q-banner>
+    <q-dialog :model-value="!!dialog" @update:model-value="v => { if (!v) dialog = '' }"><q-card class="dialog-card"><q-card-section class="dialog-header"><div><div class="card-kicker">{{ dialog === 'login' ? 'BIENVENIDO DE NUEVO' : 'CUENTA PERSONAL' }}</div><h2>{{ dialog === 'login' ? 'Iniciar sesión' : 'Crear cuenta' }}</h2><p>{{ dialog === 'login' ? 'Introduce tus datos para continuar.' : 'El administrador activará tu cuenta para que puedas comenzar.' }}</p></div><q-btn flat round dense icon="close" @click="dialog = ''" /></q-card-section><q-card-section><q-banner v-if="error" class="dialog-error" rounded>{{ error }}</q-banner>
       <q-form v-if="dialog === 'login'" class="form-stack" @submit="signIn"><label>Correo electrónico<q-input v-model="login.email" outlined type="email" autocomplete="username" required /></label><label>Contraseña<q-input v-model="login.password" outlined type="password" autocomplete="current-password" required /></label><q-btn type="submit" unelevated no-caps class="primary-button full-width" label="Entrar" :loading="busy" /></q-form>
-      <q-form v-else-if="dialog === 'user'" class="form-stack" @submit="createUser"><label>Nombre<q-input v-model="form.name" outlined maxlength="255" required /></label><label>Correo electrónico<q-input v-model="form.email" outlined type="email" maxlength="255" required /></label><label>Contraseña<q-input v-model="form.password" outlined type="password" autocomplete="new-password" required /></label><label>Rol<q-select v-model="form.role" outlined :options="roles.map(role => role.name)" /></label><q-btn type="submit" unelevated no-caps class="primary-button full-width" label="Crear usuario" :loading="busy" /></q-form>
-      <q-form v-else class="form-stack" @submit="createRole"><label>Nombre del rol<q-input v-model="roleName" outlined maxlength="50" required /></label><q-btn type="submit" unelevated no-caps class="primary-button full-width" label="Crear rol" :loading="busy" /></q-form>
+      <q-form v-else class="form-stack" @submit="register"><label>Nombre<q-input v-model="registration.name" outlined maxlength="255" autocomplete="name" required /></label><label>Correo electrónico<q-input v-model="registration.email" outlined type="email" maxlength="255" autocomplete="email" required /></label><label>Contraseña<q-input v-model="registration.password" outlined type="password" autocomplete="new-password" minlength="6" hint="Mínimo 6 caracteres: incluye mayúscula, minúscula, número y carácter especial. Sin límite máximo." required /></label><q-btn type="submit" unelevated no-caps class="primary-button full-width" label="Crear cuenta" :loading="busy" /></q-form>
     </q-card-section></q-card></q-dialog>
   </q-layout>
 </template>

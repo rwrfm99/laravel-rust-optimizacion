@@ -17,13 +17,17 @@ pub async fn create_administrator(console: &mut Console) -> laravel::Result<()> 
         .trim()
         .to_lowercase();
     let password = console
-        .password("Contraseña (mínimo 12 caracteres)")
+        .password("Contraseña (mínimo 6 caracteres, con mayúscula, minúscula, número y símbolo)")
         .required(true)
         .validate(|value: &String| {
-            if value.len() >= 12 && value.len() <= 72 {
+            let has_uppercase = value.chars().any(char::is_uppercase);
+            let has_lowercase = value.chars().any(char::is_lowercase);
+            let has_number = value.chars().any(char::is_numeric);
+            let has_symbol = value.chars().any(|character| !character.is_alphanumeric());
+            if value.chars().count() >= 6 && has_uppercase && has_lowercase && has_number && has_symbol {
                 Ok(())
             } else {
-                Err("Usa entre 12 y 72 caracteres.")
+                Err("Usa al menos 6 caracteres e incluye mayúscula, minúscula, número y símbolo.")
             }
         })
         .await?;

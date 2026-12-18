@@ -76,7 +76,7 @@ pub async fn store(
     Valid(form): Valid<NewFinancing>,
 ) -> laravel::Result<Json<Value>> {
     houses::authorize(&auth, &house).await?;
-    validate(&form).await?;
+    validate(&form, auth.id).await?;
     let financing = create!(Financing {
         house_id: house.id,
         description: form.description.trim(),
@@ -99,7 +99,7 @@ pub async fn update(auth: Authenticated<User>, form: ValidRequest<NewFinancing>)
     db::transaction(async |_| {
         let mut financing = lock(&auth, form.request()).await?;
         ensure_no_payments(financing.id).await?;
-        validate(&form).await?;
+        validate(&form, auth.id).await?;
         update!(financing {
             description: form.description.trim(),
             creditor: form.creditor.trim(),
@@ -139,7 +139,7 @@ async fn ensure_no_payments(id: u64) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn validate(form: &NewFinancing) -> laravel::Result<()> {
+async fn validate(form: &NewFinancing, owner_user_id: u64) -> laravel::Result<()> {
     if form.description.trim().is_empty() {
         laravel::validation::invalid!(description => "Describe el producto o servicio.");
     }
@@ -149,7 +149,7 @@ async fn validate(form: &NewFinancing) -> laravel::Result<()> {
     if !["product", "service"].contains(&form.item_kind.as_str()) {
         laravel::validation::invalid!(item_kind => "Selecciona producto o servicio.");
     }
-    if catalog::resolve("expense", &form.category_key, &form.element_key)
+    if catalog::resolve("expense", &form.category_key, &form.element_key, owner_user_id)
         .await?
         .is_none()
     {

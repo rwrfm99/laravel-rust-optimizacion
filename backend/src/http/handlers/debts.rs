@@ -190,7 +190,7 @@ async fn record_income(form: &NewDebt, house_id: u64, user_id: u64) -> laravel::
     let (Some(category_key), Some(element_key)) = (form.category_key.as_deref(), form.element_key.as_deref()) else {
         laravel::validation::invalid!(element_key => "Selecciona una categoría y un elemento para el ingreso.");
     };
-    let Some((category, _)) = catalog::resolve("income", category_key, element_key).await? else {
+    let Some((category, _)) = catalog::resolve("income", category_key, element_key, user_id).await? else {
         laravel::validation::invalid!(element_key => "El elemento no pertenece a la categoría de ingreso.");
     };
     let income = create!(Transaction {

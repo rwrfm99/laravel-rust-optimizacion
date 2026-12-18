@@ -35,7 +35,7 @@ pub async fn store(auth: Authenticated<User>, form: ValidRequest<PaymentInput>) 
         if form.amount_cents <= 0 || form.amount_cents > loan.amount_cents - paid.unwrap_or(0) {
             laravel::validation::invalid!(amount_cents => "El abono debe ser positivo y no puede superar el saldo pendiente.");
         }
-        let Some((category, element)) = catalog::resolve("income", "other_income", "refund").await? else {
+        let Some((category, element)) = catalog::resolve("income", "other_income", "refund", auth.id).await? else {
             laravel::validation::invalid!(element_key => "Falta la categoría de reembolso en el catálogo de ingresos.");
         };
         let description: String = format!("Cobro préstamo — {}", loan.borrower).chars().take(150).collect();

@@ -1,5 +1,5 @@
 use super::currency_settings;
-use crate::models::{Country, House, HouseMembership, User, UserPolicy};
+use crate::models::{Country, House, HouseMembership, User};
 use laravel::auth::Authenticated;
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -7,7 +7,7 @@ use laravel::validation::ValidRequest;
 use serde_json::{Value, json};
 
 #[laravel::input]
-#[validate(authorize(UserPolicy::administer))]
+#[validate(authenticated)]
 pub struct NewHouse {
     #[validate(required, max_length(100))]
     name: String,
@@ -17,7 +17,7 @@ pub struct NewHouse {
 }
 
 #[laravel::input]
-#[validate(authorize(UserPolicy::administer))]
+#[validate(authenticated)]
 pub struct HouseProfile {
     occupants: Option<i32>,
     #[validate(max_length(200))]
@@ -28,29 +28,26 @@ pub struct HouseProfile {
 }
 
 pub async fn index(auth: Authenticated<User>) -> laravel::Result<Json<Value>> {
-    let houses = if auth.role == "admin" {
-        House::query().order_by(House::name.asc()).get().await?
-    } else {
-        let memberships = HouseMembership::query()
-            .filter(HouseMembership::user_id.eq(auth.id))
-            .get()
-            .await?;
-        let ids: Vec<u64> = memberships.iter().map(|m| m.house_id).collect();
-        House::query()
-            .filter(House::id.is_in(ids))
-            .order_by(House::name.asc())
-            .get()
-            .await?
-    };
+    let memberships = HouseMembership::query()
+        .filter(HouseMembership::user_id.eq(auth.id))
+        .get()
+        .await?;
+    let ids: Vec<u64> = memberships.iter().map(|m| m.house_id).collect();
+    let houses = House::query()
+        .filter(House::id.is_in(ids))
+        .order_by(House::name.asc())
+        .get()
+        .await?;
     let mut items = Vec::with_capacity(houses.len());
     for house in houses {
-        items.push(currency_settings::house_json(&house).await?);
+        let mut item = currency_settings::house_json(&house).await?;
+        item["is_owner"] = json!(house.owner_user_id == Some(auth.id));
+        items.push(item);
     }
     Ok(Json(json!({ "houses": items })))
 }
 
 pub async fn store(auth: Authenticated<User>, Valid(form): Valid<NewHouse>) -> laravel::Result<Json<Value>> {
-    auth.authorize(UserPolicy::administer, ()).await?;
     let country_code = form
         .country_code
         .as_deref()
@@ -73,18 +70,22 @@ pub async fn store(auth: Authenticated<User>, Valid(form): Valid<NewHouse>) -> l
     if !currency_settings::currency_registered(&currency).await? {
         laravel::validation::invalid!(currency => "La moneda no está registrada en Nomencladores → Monedas.");
     }
-    let house = create!(House {
-        name: &form.name,
-        currency: &currency,
-        country_code: country_code.as_deref()
-    })
-    .await?;
-    Ok(Json(json!({ "house": currency_settings::house_json(&house).await? })))
+    laravel::db::transaction(async |_| {
+        let house = create!(House {
+            name: &form.name,
+            owner_user_id: Some(auth.id),
+            currency: &currency,
+            country_code: country_code.as_deref()
+        })
+        .await?;
+        create!(HouseMembership { house_id: house.id, user_id: auth.id }).await?;
+        Ok(Json(json!({ "house": currency_settings::house_json(&house).await? })))
+    }).await
 }
 
 pub async fn update(auth: Authenticated<User>, form: ValidRequest<HouseProfile>) -> laravel::Result<Json<Value>> {
-    auth.authorize(UserPolicy::administer, ()).await?;
     let mut house: House = form.request().model("house").await?;
+    authorize(&auth, &house).await?;
     if form.occupants.is_some_and(|count| !(1..=100).contains(&count)) {
         laravel::validation::invalid!(occupants => "Introduce entre 1 y 100 habitantes, o deja el campo vacío.");
     }
@@ -131,12 +132,18 @@ pub async fn update(auth: Authenticated<User>, form: ValidRequest<HouseProfile>)
 }
 
 pub async fn authorize(user: &User, house: &House) -> laravel::Result<()> {
-    if user.role != "admin"
-        && !HouseMembership::query()
+    if !HouseMembership::query()
             .filter(HouseMembership::house_id.eq(house.id) & HouseMembership::user_id.eq(user.id))
             .exists()
             .await?
     {
+        return Err(laravel::abort(404));
+    }
+    Ok(())
+}
+
+pub async fn authorize_owner(user: &User, house: &House) -> laravel::Result<()> {
+    if house.owner_user_id != Some(user.id) {
         return Err(laravel::abort(404));
     }
     Ok(())

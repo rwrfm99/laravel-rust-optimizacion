@@ -5,7 +5,7 @@ import 'leaflet/dist/leaflet.css'
 import PlaceSearch from './PlaceSearch.vue'
 import HouseCurrencies from './HouseCurrencies.vue'
 
-const props = defineProps({ house: { type: Object, required: true }, countries: { type: Array, default: () => [] }, currencyCatalog: { type: Array, default: () => [] }, api: { type: Function, required: true }, isAdmin: Boolean })
+const props = defineProps({ house: { type: Object, required: true }, countries: { type: Array, default: () => [] }, currencyCatalog: { type: Array, default: () => [] }, api: { type: Function, required: true } })
 const emit = defineEmits(['updated'])
 const editing = ref(false), saving = ref(false), error = ref(''), locationError = ref(''), mapOpen = ref(false), mapElement = ref(null)
 const form = reactive({ occupants: null, location_label: '', country_code: '', latitude: null, longitude: null })
@@ -73,7 +73,7 @@ onBeforeUnmount(closeMap)
 
 <template>
   <section class="profile-card" aria-labelledby="house-profile-title">
-    <div class="profile-heading"><div><h2 id="house-profile-title">Datos de la casa</h2><p>Información para personalizar tus estimaciones.</p></div><q-btn v-if="isAdmin" flat no-caps color="primary" icon="edit" label="Editar" @click="begin" /></div>
+    <div class="profile-heading"><div><h2 id="house-profile-title">Datos de la casa</h2><p>Información para personalizar tus estimaciones.</p></div><q-btn flat no-caps color="primary" icon="edit" label="Editar" @click="begin" /></div>
     <div class="profile-facts"><div><q-icon name="people_outline" size="21px" /><span><small>Habitantes</small><strong>{{ house.occupants ?? 'Sin indicar' }}</strong></span></div><div><q-icon name="place" size="21px" /><span><small>Ubicación</small><strong>{{ [house.location_label, countryName].filter(Boolean).join(', ') || 'Sin indicar' }}</strong></span></div></div>
     <q-dialog :model-value="editing" @update:model-value="value => { if (!value && !saving) close() }"><q-card class="profile-dialog"><q-card-section class="dialog-title"><div><h2>Datos de {{ house.name }}</h2><p>La ubicación y los habitantes son opcionales.</p></div><q-btn flat round dense icon="close" aria-label="Cerrar" :disable="saving" @click="close" /></q-card-section><q-card-section>
       <q-banner v-if="error" class="profile-error" role="alert" rounded>{{ error }}</q-banner>
@@ -86,7 +86,7 @@ onBeforeUnmount(closeMap)
       </q-form>
     </q-card-section></q-card></q-dialog>
   </section>
-  <HouseCurrencies :house="house" :currency-catalog="currencyCatalog" :api="api" :is-admin="isAdmin" @updated="emit('updated', $event)" />
+  <HouseCurrencies :house="house" :currency-catalog="currencyCatalog" :api="api" @updated="emit('updated', $event)" />
 </template>
 
 <style scoped>

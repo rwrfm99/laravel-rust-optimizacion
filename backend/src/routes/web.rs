@@ -2,7 +2,7 @@ use crate::http::guards::BankingDeviceTokens;
 use crate::http::handlers::{
     bank_accounts, banking_balances, banking_devices, banking_event_reviews, banking_sms_events, budgets, catalog, categories,
     countries, currencies, currency_settings, debt_payments, debts, elements, financing_payments, financings,
-    house_memberships, houses, loan_payments, loans, plan_lines, roles, sessions, transactions, users,
+    house_memberships, houses, loan_payments, loans, plan_lines, sessions, transactions, users,
 };
 use laravel::auth::Authenticate;
 use laravel::http::middleware::{PreventRequestForgery, Throttle};
@@ -11,6 +11,9 @@ use laravel::prelude::*;
 pub fn routes(route: &mut Router) {
     route.get("/api/session", sessions::show);
     route.post("/api/session", sessions::store);
+    route
+        .post("/api/register", users::register)
+        .middleware(Throttle::per_minute(5).bucket("registration"));
     route
         .post("/api/banking/sms/events", banking_sms_events::store)
         .middleware(Authenticate::via::<BankingDeviceTokens>())
@@ -41,21 +44,23 @@ pub fn routes(route: &mut Router) {
         route.delete("/api/session", sessions::destroy);
         route.get("/api/catalog", catalog::index);
         route.post("/api/categories", categories::store);
+        route.delete("/api/categories/{category}", categories::destroy);
         route.post("/api/categories/{category}/elements", elements::store);
+        route.delete("/api/categories/{category}/elements/{element}", elements::destroy);
         route.get("/api/countries", countries::index);
-        route.put("/api/countries/{country}", countries::update);
         route.get("/api/currencies", currencies::index);
-        route.post("/api/currencies", currencies::store);
-        route.put("/api/currencies/{currency}", currencies::update);
         route.get("/api/houses", houses::index);
         route.post("/api/houses", houses::store);
         route.put("/api/houses/{house}/profile", houses::update);
         route.get("/api/houses/{house}/memberships", house_memberships::index);
-        route.post("/api/houses/{house}/memberships", house_memberships::store);
+        route.post("/api/houses/{house}/invitations", house_memberships::store);
         route.delete(
-            "/api/houses/{house}/memberships/{house_membership}",
+            "/api/houses/{house}/memberships/{membership}",
             house_memberships::destroy,
         );
+        route.get("/api/invitations", house_memberships::invitations);
+        route.post("/api/invitations/{house_invitation}/accept", house_memberships::accept);
+        route.post("/api/invitations/{house_invitation}/decline", house_memberships::decline);
         route.get("/api/houses/{house}/transactions", transactions::index);
         route.put("/api/houses/{house}/currency-settings", currency_settings::update);
         route.get("/api/houses/{house}/exchange-rates", currency_settings::index);
@@ -117,10 +122,7 @@ pub fn routes(route: &mut Router) {
         route.put("/api/houses/{house}/plan-lines/{plan_line}", plan_lines::update);
         route.delete("/api/houses/{house}/plan-lines/{plan_line}", plan_lines::destroy);
         route.get("/api/users", users::index);
-        route.post("/api/users", users::store);
-        route.put("/api/users/{user}/role", users::update);
-        route.get("/api/roles", roles::index);
-        route.post("/api/roles", roles::store);
+        route.patch("/api/users/{user}/status", users::update_status);
     });
     route.fallback(async || laravel::abort(404));
 }

@@ -3,6 +3,8 @@ use laravel::model::model;
 #[model]
 pub struct Category {
     pub id: u64,
+    #[default]
+    pub owner_user_id: Option<u64>,
     pub key: String,
     pub name: String,
     pub kind: String,

@@ -24,7 +24,8 @@ const devices = ref([]), events = ref([]), balances = ref([]), houses = ref([]),
 const smsStatus = ref({ available: false })
 const dialog = ref('')
 const linkForm = reactive({ name: 'Teléfono Android', house: null })
-const confirmForm = reactive({ event: null, kind: 'expense', category: null, description: '', occurredOn: '' })
+const confirmForm = reactive({ event: null, kind: 'expense', normalKind: 'expense', paymentType: 'transaction', paymentTargetId: null, categoryKey: null, elementKey: null, description: '', occurredOn: '' })
+const paymentTargets = ref({ loan: [], debt: [], financing: [] })
 const dismissForm = reactive({ event: null, note: '' })
 const historyForm = reactive({ from: '', to: '', limit: 200, onlyUnifiedBalances: false })
 const unlinkTarget = ref(null)
@@ -62,9 +63,45 @@ const accountBalances = account => {
 }
 
 const pendingCount = computed(() => events.value.filter(event => event.status === 'pending_review').length)
-const confirmCategories = computed(() => catalog.value.filter(item => item.kind === confirmForm.kind).map(item => item.name))
+const confirmCategories = computed(() => catalog.value.filter(item => item.kind === confirmForm.kind))
+const confirmCategory = computed(() => confirmCategories.value.find(item => item.key === confirmForm.categoryKey) ?? null)
+const confirmElements = computed(() => confirmCategory.value?.elements ?? [])
+const paymentTypeOptions = [
+  { label: 'Movimiento normal', value: 'transaction', icon: 'receipt_long' },
+  { label: 'Abono a préstamo realizado', value: 'loan', icon: 'handshake' },
+  { label: 'Pago de deuda', value: 'debt', icon: 'credit_card' },
+  { label: 'Cuota de financiamiento', value: 'financing', icon: 'payments' }
+]
+const localToday = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
+const paymentTargetOptions = computed(() => (paymentTargets.value[confirmForm.paymentType] ?? [])
+  .filter(item => item.remaining_cents > 0)
+  .map(item => {
+    const label = confirmForm.paymentType === 'loan' ? item.borrower
+      : confirmForm.paymentType === 'debt' ? item.creditor
+        : `${item.description} · ${item.creditor}`
+    return { ...item, label: `${label} · Pendiente ${money(item.remaining_cents, item.currency)}` }
+  }))
 const houseOptions = computed(() => houses.value.map(house => ({ label: house.name, id: house.id })))
-watch(() => confirmForm.kind, () => { confirmForm.category = null })
+
+function changeConfirmCategory(key) {
+  if (key === confirmForm.categoryKey) return
+  confirmForm.categoryKey = key
+  confirmForm.elementKey = null
+}
+function changeConfirmKind(kind) {
+  if (kind === confirmForm.kind) return
+  confirmForm.kind = kind
+  confirmForm.normalKind = kind
+  confirmForm.categoryKey = null
+  confirmForm.elementKey = null
+}
+function changePaymentType(type) {
+  confirmForm.paymentType = type
+  confirmForm.paymentTargetId = null
+  confirmForm.categoryKey = null
+  confirmForm.elementKey = null
+  confirmForm.kind = type === 'transaction' ? confirmForm.normalKind : type === 'loan' ? 'income' : 'expense'
+}
 
 async function run(action) { busy.value = true; error.value = ''; notice.value = ''; try { await action() } catch (e) { error.value = e.message } finally { busy.value = false } }
 async function load() {
@@ -178,20 +215,43 @@ async function syncNow() { await run(async () => {
 async function openConfirm(event) {
   await run(async () => {
     if (!catalog.value.length) catalog.value = (await props.api('/catalog')).categories
+    const [loans, debts, financings] = await Promise.all([
+      props.api(`/houses/${event.house_id}/loans`),
+      props.api(`/houses/${event.house_id}/debts`),
+      props.api(`/houses/${event.house_id}/financings`)
+    ])
     const kind = event.operation === 'transfer_received' || event.operation === 'refund' ? 'income' : 'expense'
     const suggestedCategory = event.operation === 'mobile_plan_payment'
-      ? catalog.value.find(item => item.kind === 'expense' && ['comunicaciones', 'comunicacion', 'telefonia'].includes(item.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()))?.name ?? null
+      ? catalog.value.find(item => item.kind === 'expense' && ['comunicaciones', 'comunicacion', 'telefonia'].includes(item.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()))?.key ?? null
       : null
-    Object.assign(confirmForm, { event, kind, category: suggestedCategory, description: '', occurredOn: event.operation_date || localDateFromIso(event.occurred_at) || localDateFromIso(event.sms_received_at) || '' })
+    const houseCurrency = houses.value.find(house => house.id === event.house_id)?.currency
+    paymentTargets.value = {
+      loan: loans.loans.filter(item => item.currency === houseCurrency),
+      debt: debts.debts.filter(item => item.currency === houseCurrency),
+      financing: financings.financings.filter(item => item.currency === houseCurrency)
+    }
+    Object.assign(confirmForm, { event, kind, normalKind: kind, paymentType: 'transaction', paymentTargetId: null, categoryKey: suggestedCategory, elementKey: null, description: '', occurredOn: event.operation_date || localDateFromIso(event.occurred_at) || localDateFromIso(event.sms_received_at) || '' })
     error.value = ''; dialog.value = 'confirm'
   })
 }
 async function confirmEvent() { await run(async () => {
-  await props.api(`/banking/sms/events/${confirmForm.event.id}/confirm`, {
+  const result = await props.api(`/banking/sms/events/${confirmForm.event.id}/confirm`, {
     method: 'POST',
-    body: JSON.stringify({ kind: confirmForm.kind, category: confirmForm.category, description: confirmForm.description || null, occurred_on: confirmForm.occurredOn || null })
+    body: JSON.stringify({
+      kind: confirmForm.kind,
+      category_key: confirmForm.paymentType === 'transaction' ? confirmForm.categoryKey : null,
+      element_key: confirmForm.paymentType === 'transaction' ? confirmForm.elementKey : null,
+      description: confirmForm.paymentType === 'transaction' ? confirmForm.description || null : null,
+      occurred_on: confirmForm.occurredOn || null,
+      payment_type: confirmForm.paymentType === 'transaction' ? null : confirmForm.paymentType,
+      payment_target_id: confirmForm.paymentType === 'transaction' ? null : confirmForm.paymentTargetId
+    })
   })
-  dialog.value = ''; confirmForm.event = null; notice.value = 'Evento confirmado y registrado en Movimientos.'
+  dialog.value = ''; confirmForm.event = null
+  notice.value = result.payment_type === 'loan' ? 'Abono del préstamo y movimiento vinculados.'
+    : result.payment_type === 'debt' ? 'Pago de deuda y movimiento vinculados.'
+      : result.payment_type === 'financing' ? 'Cuota del financiamiento y gasto vinculados.'
+        : 'Evento confirmado y registrado en Movimientos.'
   await load()
 }) }
 function openDismiss(event) { Object.assign(dismissForm, { event, note: '' }); error.value = ''; dialog.value = 'dismiss' }
@@ -383,11 +443,53 @@ async function dismissEvent() { await run(async () => {
               <span v-if="confirmForm.event?.amount_cents !== null && confirmForm.event?.amount_cents !== undefined">{{ money(confirmForm.event.amount_cents, confirmForm.event.currency) }}</span>
               <span class="hint">{{ confirmForm.event?.house_name }} · {{ confirmForm.event?.bank_code }} · recibido {{ formatDateTime(confirmForm.event?.sms_received_at) }}</span>
             </div>
-            <q-radio v-model="confirmForm.kind" val="income" label="Ingreso" />
-            <q-radio v-model="confirmForm.kind" val="expense" label="Gasto" />
-            <q-select v-model="confirmForm.category" outlined :options="confirmCategories" label="Categoría" required />
-            <q-input v-model="confirmForm.description" outlined label="Descripción (opcional)" maxlength="150" hint="Si se deja vacía se usa la operación del SMS" />
-            <q-input v-model="confirmForm.occurredOn" outlined label="Fecha del movimiento" type="date" hint="Indica la fecha de la operación; la recepción del SMS puede ser posterior." required />
+            <q-select :model-value="confirmForm.paymentType" outlined :options="paymentTypeOptions" option-value="value" option-label="label" emit-value map-options label="Registrar como" aria-label="Destino de la operación" :disable="busy" @update:model-value="changePaymentType">
+              <template #prepend><q-icon :name="paymentTypeOptions.find(item => item.value === confirmForm.paymentType)?.icon || 'receipt_long'" /></template>
+              <template #option="scope">
+                <q-item v-bind="scope.itemProps">
+                  <q-item-section avatar><q-icon :name="scope.opt.icon" /></q-item-section>
+                  <q-item-section>{{ scope.opt.label }}</q-item-section>
+                </q-item>
+              </template>
+            </q-select>
+            <template v-if="confirmForm.paymentType === 'transaction'">
+              <q-radio :model-value="confirmForm.kind" val="income" label="Ingreso" @update:model-value="changeConfirmKind" />
+              <q-radio :model-value="confirmForm.kind" val="expense" label="Gasto" @update:model-value="changeConfirmKind" />
+              <q-select :model-value="confirmForm.categoryKey" outlined :options="confirmCategories" option-value="key" option-label="name" emit-value map-options label="Categoría" aria-label="Categoría de la operación" :disable="busy" :rules="[value => !!value || 'Selecciona una categoría']" hide-bottom-space @update:model-value="changeConfirmCategory">
+                <template #prepend><q-icon :name="confirmCategory?.icon || 'category'" /></template>
+                <template #option="scope">
+                  <q-item v-bind="scope.itemProps">
+                    <q-item-section avatar><q-icon :name="scope.opt.icon" /></q-item-section>
+                    <q-item-section>{{ scope.opt.name }}</q-item-section>
+                  </q-item>
+                </template>
+              </q-select>
+              <q-select :model-value="confirmForm.elementKey" outlined :options="confirmElements" option-value="key" option-label="name" emit-value map-options label="Elemento" aria-label="Elemento de la operación" :disable="busy || !confirmCategory" :rules="[value => !!value || 'Selecciona un elemento']" hide-bottom-space @update:model-value="confirmForm.elementKey = $event">
+                <template #prepend><q-icon :name="confirmElements.find(item => item.key === confirmForm.elementKey)?.icon || 'label_outline'" /></template>
+                <template #option="scope">
+                  <q-item v-bind="scope.itemProps">
+                    <q-item-section avatar><q-icon :name="scope.opt.icon" /></q-item-section>
+                    <q-item-section>{{ scope.opt.name }}</q-item-section>
+                  </q-item>
+                </template>
+                <template #no-option><q-item><q-item-section>Esta categoría no tiene elementos disponibles.</q-item-section></q-item></template>
+              </q-select>
+              <q-input v-model="confirmForm.description" outlined label="Descripción (opcional)" maxlength="150" hint="Si se deja vacía se usa la operación del SMS" />
+            </template>
+            <template v-else>
+              <q-select :model-value="confirmForm.paymentTargetId" outlined :options="paymentTargetOptions" option-value="id" option-label="label" emit-value map-options :label="confirmForm.paymentType === 'loan' ? 'Préstamo' : confirmForm.paymentType === 'debt' ? 'Deuda' : 'Financiamiento'" :aria-label="`Seleccionar ${confirmForm.paymentType === 'loan' ? 'préstamo' : confirmForm.paymentType === 'debt' ? 'deuda' : 'financiamiento'} de la casa`" :disable="busy" :rules="[value => !!value || 'Selecciona el concepto al que corresponde el pago']" hide-bottom-space @update:model-value="confirmForm.paymentTargetId = $event">
+                <template #prepend><q-icon :name="confirmForm.paymentType === 'loan' ? 'handshake' : confirmForm.paymentType === 'debt' ? 'credit_card' : 'payments'" /></template>
+                <template #option="scope">
+                  <q-item v-bind="scope.itemProps">
+                    <q-item-section avatar><q-icon :name="confirmForm.paymentType === 'loan' ? 'handshake' : confirmForm.paymentType === 'debt' ? 'credit_card' : 'payments'" /></q-item-section>
+                    <q-item-section>{{ scope.opt.label }}</q-item-section>
+                  </q-item>
+                </template>
+                <template #no-option><q-item><q-item-section>No hay conceptos con saldo pendiente en esta casa.</q-item-section></q-item></template>
+              </q-select>
+              <q-banner rounded class="info">El pago se registrará con el importe y la fecha de esta operación, se vinculará al concepto seleccionado y generará un solo movimiento con la categoría contable correspondiente.</q-banner>
+            </template>
+            <q-input v-model="confirmForm.occurredOn" outlined label="Fecha del movimiento" type="date" :max="confirmForm.paymentType === 'transaction' ? undefined : localToday()" :hint="confirmForm.paymentType === 'transaction' ? 'Indica la fecha de la operación; la recepción del SMS puede ser posterior.' : 'La fecha del pago no puede ser futura.'" required />
             <q-btn type="submit" unelevated no-caps color="primary" label="Confirmar y registrar" :loading="busy" />
           </q-form>
           <q-form v-else-if="dialog === 'dismiss'" class="editor-form" @submit="dismissEvent">

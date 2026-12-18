@@ -1,5 +1,5 @@
 use crate::http::handlers::catalog;
-use crate::models::{Category, Element, User, UserPolicy};
+use crate::models::{Category, Element, Financing, User};
 use laravel::auth::Authenticated;
 use laravel::model::create;
 use laravel::prelude::*;
@@ -7,7 +7,7 @@ use laravel::validation::ValidRequest;
 use serde_json::{Value, json};
 
 #[laravel::input]
-#[validate(authorize(UserPolicy::administer))]
+#[validate(authenticated)]
 pub struct NewElement {
     #[validate(required, max_length(60))]
     key: String,
@@ -18,8 +18,11 @@ pub struct NewElement {
 }
 
 pub async fn store(auth: Authenticated<User>, form: ValidRequest<NewElement>) -> laravel::Result<Json<Value>> {
-    auth.authorize(UserPolicy::administer, ()).await?;
     let category: Category = form.request().model("category").await?;
+    if category.owner_user_id != Some(auth.id) {
+        return Err(laravel::abort(404));
+    }
+    super::catalog::ensure_user_catalog(auth.id).await?;
     if !catalog::valid_key(&form.key) {
         laravel::validation::invalid!(key => "Usa letras minúsculas, números y guiones bajos.");
     }
@@ -45,4 +48,20 @@ pub async fn store(auth: Authenticated<User>, form: ValidRequest<NewElement>) ->
     })
     .await?;
     Ok(Json(json!({ "element": element })))
+}
+
+pub async fn destroy(auth: Authenticated<User>, category: Category, element: Element) -> laravel::Result<Json<Value>> {
+    if category.owner_user_id != Some(auth.id) || element.category_id != category.id {
+        return Err(laravel::abort(404));
+    }
+    let original_key = category.key.strip_prefix(&format!("u{}_", auth.id)).unwrap_or(&category.key);
+    if Financing::query()
+        .filter((Financing::category_key.eq(&category.key) | Financing::category_key.eq(original_key)) & Financing::element_key.eq(&element.key))
+        .exists()
+        .await?
+    {
+        laravel::validation::invalid!(element => "Este elemento está vinculado a un financiamiento y no se puede eliminar.");
+    }
+    element.delete().await?;
+    Ok(Json(json!({ "deleted": true })))
 }

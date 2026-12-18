@@ -4,6 +4,7 @@ use laravel::time::Timestamp;
 #[model]
 pub struct House {
     pub id: u64,
+    pub owner_user_id: Option<u64>,
     pub name: String,
     pub currency: String,
     #[default]
@@ -22,6 +23,18 @@ pub struct HouseMembership {
     pub id: u64,
     pub house_id: u64,
     pub user_id: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+#[model]
+pub struct HouseInvitation {
+    pub id: u64,
+    pub house_id: u64,
+    pub inviter_user_id: u64,
+    pub invitee_user_id: u64,
+    pub status: String,
+    pub expires_at: Timestamp,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

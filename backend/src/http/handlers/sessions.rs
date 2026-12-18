@@ -17,8 +17,13 @@ pub struct Login {
 }
 
 pub async fn show(auth: Auth<User>) -> laravel::Result<Json<Value>> {
+    let user = auth.user().await?;
+    if user.as_ref().is_some_and(|user| !user.active) {
+        auth.logout().await?;
+        return Ok(Json(json!({ "user": null, "csrf_token": laravel::session::csrf_token()? })));
+    }
     Ok(Json(json!({
-        "user": auth.user().await?,
+        "user": user,
         "csrf_token": laravel::session::csrf_token()?,
     })))
 }
@@ -34,6 +39,11 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
             return Err(error);
         }
     };
+    if !user.active {
+        auth.logout().await?;
+        rate_limit::hit(&key, limit).await?;
+        laravel::validation::invalid!(email => "Las credenciales no son válidas o la cuenta aún está pendiente de activación.");
+    }
     rate_limit::clear(&key).await?;
     Ok(Json(json!({
         "user": user,

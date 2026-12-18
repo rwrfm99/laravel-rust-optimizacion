@@ -29,7 +29,7 @@ pub async fn store(auth: Authenticated<User>, form: ValidRequest<PaymentInput>) 
         if form.paid_on < financing.occurred_on { laravel::validation::invalid!(paid_on => "El pago no puede ser anterior al inicio del financiamiento."); }
         let paid: Option<i64> = FinancingPayment::query().filter(FinancingPayment::financing_id.eq(financing.id)).sum(FinancingPayment::amount_cents).await?;
         if form.amount_cents <= 0 || form.amount_cents > financing.amount_cents - paid.unwrap_or(0) { laravel::validation::invalid!(amount_cents => "El pago debe ser positivo y no superar el saldo pendiente."); }
-        let Some((category, element)) = catalog::resolve("expense", &financing.category_key, &financing.element_key).await? else { laravel::validation::invalid!(element_key => "La categoría o elemento de gasto ya no está disponible."); };
+        let Some((category, element)) = catalog::resolve("expense", &financing.category_key, &financing.element_key, auth.id).await? else { laravel::validation::invalid!(element_key => "La categoría o elemento de gasto ya no está disponible."); };
         let description = format!("Cuota de financiación — {}", financing.description);
         let expense = create!(Transaction { house_id: house.id, user_id: auth.id, kind: "expense", description: &description, category: &category.name, element_key: Some(element.key.as_str()), amount_cents: form.amount_cents, occurred_on: &form.paid_on }).await?;
         let expense = super::currency_settings::capture_base(expense).await?;

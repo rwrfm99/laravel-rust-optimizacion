@@ -39,7 +39,7 @@ pub async fn store(auth: Authenticated<User>, form: ValidRequest<PaymentInput>) 
         if form.amount_cents <= 0 || form.amount_cents > debt.amount_cents - paid.unwrap_or(0) {
             laravel::validation::invalid!(amount_cents => "El abono debe ser positivo y no puede superar el saldo pendiente.");
         }
-        let Some((category, element)) = catalog::resolve("expense", "financial_expense", "debt_payment").await? else {
+        let Some((category, element)) = catalog::resolve("expense", "financial_expense", "debt_payment", auth.id).await? else {
             laravel::validation::invalid!(element_key => "Falta el elemento Pago de deudas en el catálogo de gastos.");
         };
         let description = format!("Pago de deuda — {}", debt.creditor);

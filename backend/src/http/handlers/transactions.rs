@@ -1,6 +1,6 @@
 use crate::http::handlers::{catalog, currency_settings, houses};
 use crate::models::{
-    Category, Debt, DebtPayment, FinancingPayment, House, Loan, LoanPayment, Transaction, TransactionEquivalent, User,
+    Debt, DebtPayment, FinancingPayment, House, Loan, LoanPayment, Transaction, TransactionEquivalent, User,
 };
 use laravel::auth::Authenticated;
 use laravel::db;
@@ -115,7 +115,7 @@ pub async fn store(
     Valid(form): Valid<TransactionInput>,
 ) -> laravel::Result<Json<Value>> {
     houses::authorize(&auth, &house).await?;
-    let category = validate(&form).await?;
+    let category = validate(&form, auth.id).await?;
     let currency = form.currency.as_deref().unwrap_or(&house.currency).to_ascii_uppercase();
     db::transaction(async |_| {
         let house = currency_settings::lock_house(house.id).await?;
@@ -146,7 +146,7 @@ pub async fn store(
 pub async fn update(auth: Authenticated<User>, form: ValidRequest<TransactionInput>) -> laravel::Result<Json<Value>> {
     let transaction = authorized_transaction(&auth, form.request()).await?;
     let house: House = form.request().model("house").await?;
-    let category = validate(&form).await?;
+    let category = validate(&form, auth.id).await?;
     db::transaction(async |_| {
     let house = currency_settings::lock_house(house.id).await?;
     let id = transaction.id;
@@ -233,13 +233,13 @@ async fn authorized_transaction(user: &User, request: &Request) -> laravel::Resu
     Ok(transaction)
 }
 
-async fn validate(form: &TransactionInput) -> laravel::Result<String> {
+async fn validate(form: &TransactionInput, owner_user_id: u64) -> laravel::Result<String> {
     if form.kind != "income" && form.kind != "expense" {
         laravel::validation::invalid!(kind => "Selecciona ingreso o gasto.");
     }
     let category = match (form.category_key.as_deref(), form.element_key.as_deref()) {
         (Some(category_key), Some(element_key)) => {
-            let Some((category, _)) = catalog::resolve(&form.kind, category_key, element_key).await? else {
+            let Some((category, _)) = catalog::resolve(&form.kind, category_key, element_key, owner_user_id).await? else {
                 laravel::validation::invalid!(element_key => "El elemento no pertenece a la categoría y tipo seleccionados.");
             };
             category.name
@@ -248,11 +248,7 @@ async fn validate(form: &TransactionInput) -> laravel::Result<String> {
             let Some(category) = form.category.as_deref().filter(|value| !value.trim().is_empty()) else {
                 laravel::validation::invalid!(category => "Selecciona una categoría.");
             };
-            if !Category::query()
-                .filter(Category::kind.eq(&form.kind) & Category::name.eq(category))
-                .exists()
-                .await?
-            {
+            if !catalog::category_exists(owner_user_id, &form.kind, category).await? {
                 laravel::validation::invalid!(category => "Selecciona una categoría del nomenclador.");
             }
             category.to_string()

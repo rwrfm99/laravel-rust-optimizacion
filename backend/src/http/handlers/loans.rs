@@ -1,5 +1,5 @@
 use crate::http::handlers::{catalog, houses};
-use crate::models::{Category, House, Loan, LoanPayment, Transaction, User};
+use crate::models::{House, Loan, LoanPayment, Transaction, User};
 use laravel::auth::Authenticated;
 use laravel::db;
 use laravel::model::{create, update};
@@ -108,7 +108,7 @@ pub async fn store(
         laravel::validation::invalid!(borrower => "Introduce el nombre de la persona.");
     }
 
-    let category = resolve_category(&form).await?;
+    let category = resolve_category(&form, auth.id).await?;
     db::transaction(async |_| {
         let transaction = create!(Transaction {
             house_id: house.id,
@@ -225,10 +225,10 @@ async fn validate_transaction(form: &LoanStoreInput) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn resolve_category(form: &LoanStoreInput) -> laravel::Result<String> {
+async fn resolve_category(form: &LoanStoreInput, owner_user_id: u64) -> laravel::Result<String> {
     match (form.category_key.as_deref(), form.element_key.as_deref()) {
         (Some(category_key), Some(element_key)) => {
-            let Some((category, _)) = catalog::resolve(&form.kind, category_key, element_key).await? else {
+            let Some((category, _)) = catalog::resolve(&form.kind, category_key, element_key, owner_user_id).await? else {
                 laravel::validation::invalid!(element_key => "El elemento no pertenece a la categoría seleccionada.");
             };
             Ok(category.name)
@@ -237,11 +237,7 @@ async fn resolve_category(form: &LoanStoreInput) -> laravel::Result<String> {
             let Some(category) = form.category.as_deref().filter(|v| !v.trim().is_empty()) else {
                 laravel::validation::invalid!(category => "Selecciona una categoría.");
             };
-            if !Category::query()
-                .filter(Category::kind.eq(&form.kind) & Category::name.eq(category))
-                .exists()
-                .await?
-            {
+            if !catalog::category_exists(owner_user_id, &form.kind, category).await? {
                 laravel::validation::invalid!(category => "Selecciona una categoría del nomenclador.");
             }
             Ok(category.to_string())

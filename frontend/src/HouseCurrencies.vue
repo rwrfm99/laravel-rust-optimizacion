@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { localDate } from './loans.js'
 import { currencyFlag } from './currencies.js'
-const props = defineProps({ house: { type: Object, required: true }, currencyCatalog: { type: Array, default: () => [] }, api: { type: Function, required: true }, isAdmin: Boolean })
+const props = defineProps({ house: { type: Object, required: true }, currencyCatalog: { type: Array, default: () => [] }, api: { type: Function, required: true } })
 const emit = defineEmits(['updated'])
 const busy = ref(false), error = ref(''), notice = ref(''), rates = ref([])
 const enabled = ref(false), currencies = ref([]), rateCurrency = ref(null), rate = ref(''), date = ref(localDate())
@@ -71,13 +71,12 @@ watch(() => props.house.id, load, { immediate: true })
   <section class="currency-card" aria-label="Monedas y tasas de cambio">
     <h2>Monedas y tasas de cambio</h2><p>Moneda base: <strong>{{ house.currency }}</strong>. Los movimientos conservan la tasa usada al registrarlos.</p>
     <q-banner v-if="error" role="alert" class="error">{{ error }}</q-banner><p v-if="notice" role="status">{{ notice }}</p>
-    <template v-if="isAdmin">
+    <template>
       <q-toggle v-model="enabled" label="Casa multimoneda" :disable="busy" />
       <q-select v-if="enabled" v-model="currencies" :options="enabledOptions" emit-value map-options multiple use-chips use-input input-debounce="0" outlined label="Monedas habilitadas" hint="Escribe para buscar por código o nombre. La moneda base siempre permanece habilitada; registra nuevas monedas en Nomencladores → Monedas." :disable="busy" @filter="filterCurrencies"><template #option="scope"><q-item v-bind="scope.itemProps"><q-item-section v-if="scope.opt.flag" avatar><img :src="scope.opt.flag" class="opt-flag" alt="" /></q-item-section><q-item-section>{{ scope.opt.value }}<small v-if="scope.opt.name"> — {{ scope.opt.name }}</small></q-item-section></q-item></template></q-select>
       <q-btn no-caps color="primary" label="Guardar monedas" :loading="busy" @click="saveSettings" />
       <q-form v-if="house.multicurrency" class="rate-form" @submit="saveRate"><h3>Configurar tasa</h3><p>Indica cuántas unidades de {{ house.currency }} equivalen a una unidad de la moneda elegida.</p><q-select v-model="rateCurrency" :options="rateCurrencyOptions" emit-value map-options outlined label="Moneda" :disable="busy || suggesting" required><template #option="scope"><q-item v-bind="scope.itemProps"><q-item-section v-if="scope.opt.flag" avatar><img :src="scope.opt.flag" class="opt-flag" alt="" /></q-item-section><q-item-section>{{ scope.opt.value }}</q-item-section></q-item></template></q-select><q-btn outline no-caps color="primary" icon="sync" label="Consultar tasa de referencia" :disable="!rateCurrency || busy" :loading="suggesting" @click="suggestRate" /><div v-if="suggestion" class="rate-suggestion" role="status"><strong>1 {{ suggestion.currency }} = {{ (suggestion.rate_scaled / 100000000).toLocaleString('es-ES', { maximumFractionDigits: 8 }) }} {{ suggestion.base }}</strong><p>Fuente: {{ suggestion.source }} · Fecha: {{ suggestion.effective_on }}. Tasa de referencia; aún no se ha guardado.</p><q-btn flat no-caps color="primary" label="Usar sugerencia" @click="useSuggestion" /></div><q-input v-model="rate" outlined inputmode="decimal" :label="`1 unidad equivale a (${house.currency})`" :disable="busy" required /><q-input v-model="date" type="date" outlined stack-label label="Vigente desde" :disable="busy" required /><q-btn type="submit" no-caps color="primary" label="Guardar tasa" :loading="busy" /></q-form>
     </template>
-    <p v-else>{{ house.multicurrency ? 'Esta casa usa varias monedas.' : 'Esta casa usa una sola moneda.' }}</p>
     <div v-if="rates.length"><h3>Tasas registradas</h3><div v-for="r in rates" :key="`${r.currency}-${r.effective_on}`" class="rate-row"><span>{{ r.effective_on }} · 1 {{ r.currency }}</span><strong>{{ (r.rate_scaled / 100000000).toLocaleString('es-ES', { maximumFractionDigits: 8 }) }} {{ house.currency }}</strong></div></div>
   </section>
 </template>

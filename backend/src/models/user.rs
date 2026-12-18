@@ -11,6 +11,10 @@ pub struct User {
     pub email: String,
     #[default]
     pub role: String,
+    #[default]
+    pub active: bool,
+    #[default]
+    pub catalog_initialized: bool,
     pub email_verified_at: Option<Timestamp>,
     #[serde(skip)]
     pub password: PasswordHash,

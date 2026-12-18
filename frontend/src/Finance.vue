@@ -11,7 +11,7 @@ import LoanReminders from './LoanReminders.vue'
 import FloatingMovement from './FloatingMovement.vue'
 import { currencyFlag } from './currencies.js'
 
-const props = defineProps({ api: { type: Function, required: true }, isAdmin: Boolean, userId: { type: [String, Number], required: true }, section: { type: String, default: 'inicio' } })
+const props = defineProps({ api: { type: Function, required: true }, userId: { type: [String, Number], required: true }, section: { type: String, default: 'inicio' } })
 const emit = defineEmits(['show-debts', 'show-loans', 'show-financings'])
 const sections = {
   inicio: ['Tu dinero, más claro', 'Organiza los ingresos y gastos de cada casa en un solo lugar.'],
@@ -20,7 +20,7 @@ const sections = {
   prestamos: ['Préstamos realizados', 'Controla los importes prestados, abonos y vencimientos.'],
   deudas: ['Deudas', 'Consulta a quién debes, cuánto te queda por pagar y cuándo vence cada deuda.'],
   financiamientos: ['Financiamientos', 'Controla las compras y servicios financiados y sus pagos.'],
-  casas: ['Casas', 'Gestiona los datos y accesos de cada casa.']
+  casas: ['Casas', 'Gestiona los datos, ubicación y monedas de tus casas.']
 }
 const heading = computed(() => sections[props.section] ?? sections.inicio)
 const houses = ref([]), selected = ref(null), transactions = ref([]), budgets = ref([])
@@ -71,7 +71,10 @@ function closeDialog() {
 }
 async function loadHouses() {
   houses.value = (await props.api('/houses')).houses
-  if (!houses.value.some(h => h.id === selected.value)) selected.value = houses.value[0]?.id ?? null
+  const savedHouseId = Number(window.localStorage.getItem(`finance-house-${props.userId}`))
+  if (!houses.value.some(h => h.id === selected.value)) {
+    selected.value = houses.value.find(h => h.id === savedHouseId)?.id ?? houses.value[0]?.id ?? null
+  }
 }
 async function loadHouse() {
   const version = ++houseLoadVersion
@@ -139,10 +142,20 @@ function updateBudget(budget) {
 }
 function movementElement(t) { return catalog.value.find(c => c.kind === t.kind && c.name === t.category)?.elements.find(e => e.key === t.element_key) }
 watch(selected, () => { message.value = ''; void loadHouse() }, { flush: 'sync' })
+watch(selected, id => {
+  const key = `finance-house-${props.userId}`
+  if (id === null) window.localStorage.removeItem(key)
+  else window.localStorage.setItem(key, String(id))
+}, { flush: 'sync' })
 watch(() => props.section, async section => {
   message.value = ''
   if (!housesLoaded.value || !sections[section]) return
-  try { const [catalogData, countryData] = await Promise.all([props.api('/catalog'), props.api('/countries')]); catalog.value = catalogData.categories; countries.value = countryData.countries }
+  try {
+    const [catalogData, countryData] = await Promise.all([props.api('/catalog'), props.api('/countries')])
+    catalog.value = catalogData.categories
+    countries.value = countryData.countries
+    await loadHouse()
+  }
   catch (e) { error.value = `No se pudieron actualizar los nomencladores. ${e.message}` }
 })
 function updateHouse(house) { houses.value = houses.value.map(current => current.id === house.id ? house : current); message.value = 'Datos de la casa actualizados.' }
@@ -185,14 +198,14 @@ onMounted(loadInitial)
         <h1>{{ heading[0] }}</h1>
       </div>
       <q-btn v-if="section === 'movimientos'" unelevated no-caps class="primary-button" icon="add" label="Registrar movimiento" :disable="!houseReady || busy" @click="openDialog('movement')" />
-      <q-btn v-if="isAdmin && section === 'casas'" outline no-caps class="secondary-button" icon="add_home"
+      <q-btn v-if="section === 'casas'" outline no-caps class="secondary-button" icon="add_home"
         label="Nueva casa" :disable="loadingHouses || !housesLoaded || busy" @click="openDialog('house')" />
     </div>
     <q-banner v-if="error && !dialog" class="message error-message" role="alert" rounded>{{ error }}</q-banner><q-banner v-if="message" class="message success-message" role="status" rounded>{{ message }}</q-banner>
     <div v-if="loadingHouses" class="finance-empty" role="status">Cargando casas...</div>
     <div v-else-if="!housesLoaded" class="finance-empty"><p>No se pudo obtener la lista de casas.</p><q-btn flat no-caps color="primary" label="Reintentar" @click="loadInitial" /></div>
     <div v-else-if="houses.length" class="house-actions"><teleport to="#house-selector-target"><q-select v-model="selected" :options="houses.map(h => ({ label: h.name, value: h.id }))" emit-value map-options outlined dense class="toolbar-house-select" aria-label="Casa seleccionada" :disable="busy || !!dialog"><template #prepend><q-icon name="home_work" /></template></q-select></teleport></div>
-    <div v-else class="finance-empty"><q-icon name="home_work" size="32px" /><h2>Aún no tienes casas disponibles</h2><p>{{ isAdmin ? 'Crea una casa para empezar a registrar sus movimientos.' : 'Un administrador debe asignarte una casa para comenzar.' }}</p></div>
+    <div v-else class="finance-empty"><q-icon name="home_work" size="32px" /><h2>Aún no tienes casas disponibles</h2><p>Crea una casa para empezar a organizar sus ingresos, gastos y presupuestos.</p><q-btn unelevated no-caps class="primary-button" icon="add_home" label="Crear mi primera casa" @click="openDialog('house')" /></div>
     <div v-if="activeHouse && loadingHouse" class="finance-empty" role="status">Cargando los datos de {{ activeHouse.name }}...</div>
     <div v-else-if="activeHouse && houseError" class="finance-empty"><p role="alert">{{ houseError }}</p><q-btn flat no-caps color="primary" label="Reintentar" @click="loadHouse" /></div>
     <template v-if="activeHouse && houseReady">
@@ -212,7 +225,7 @@ onMounted(loadInitial)
         @payment-saved="updateTransaction" @payment-removed="removeTransaction"
         @debt-removed="unlinkDebt" @loan-removed="unlinkLoan" />
       <Financings v-if="section === 'financiamientos'" :api="api" :house="activeHouse" :catalog="catalog" @payment-saved="updateTransaction" @payment-removed="removeTransaction" />
-      <HouseProfile v-if="section === 'casas'" :house="activeHouse" :countries="countries" :currency-catalog="currencyCatalog" :api="api" :is-admin="isAdmin" @updated="updateHouse" />
+      <HouseProfile v-if="section === 'casas'" :house="activeHouse" :countries="countries" :currency-catalog="currencyCatalog" :api="api" @updated="updateHouse" />
       <ElectricityEstimate v-show="section === 'casas'" :house="activeHouse" />
       <div v-show="section === 'movimientos'" class="table-card">
         <div class="table-heading">

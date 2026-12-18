@@ -1,6 +1,6 @@
 use crate::http::handlers::houses;
 use crate::models::{
-    Currency, House, HouseCurrency, HouseExchangeRate, Transaction, TransactionEquivalent, User, UserPolicy,
+    Currency, House, HouseCurrency, HouseExchangeRate, Transaction, TransactionEquivalent, User,
 };
 use laravel::auth::Authenticated;
 use laravel::db;
@@ -139,7 +139,6 @@ pub async fn house_json(house: &House) -> laravel::Result<Value> {
 }
 
 pub async fn update(auth: Authenticated<User>, form: ValidRequest<SettingsInput>) -> laravel::Result<Json<Value>> {
-    auth.authorize(UserPolicy::administer, ()).await?;
     let house: House = form.request().model("house").await?;
     houses::authorize(&auth, &house).await?;
     let mut selected: Vec<String> = form.currencies.iter().map(|v| v.trim().to_ascii_uppercase()).collect();
@@ -194,7 +193,6 @@ pub async fn index(auth: Authenticated<User>, house: House) -> laravel::Result<J
 }
 
 pub async fn store(auth: Authenticated<User>, form: ValidRequest<RateInput>) -> laravel::Result<Json<Value>> {
-    auth.authorize(UserPolicy::administer, ()).await?;
     let house: House = form.request().model("house").await?;
     houses::authorize(&auth, &house).await?;
     let currency = form.currency.trim().to_ascii_uppercase();
