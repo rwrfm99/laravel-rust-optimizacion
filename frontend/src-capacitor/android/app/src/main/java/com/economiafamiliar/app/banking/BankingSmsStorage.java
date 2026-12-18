@@ -294,6 +294,14 @@ public final class BankingSmsStorage {
         helper.getWritableDatabase().update("pending_events", values, "id = ?", new String[] { String.valueOf(id) });
     }
 
+    public int retryFailedEvents() {
+        ContentValues values = new ContentValues();
+        values.put("status", "pending");
+        values.putNull("last_error");
+        values.put("attempts", 0);
+        return helper.getWritableDatabase().update("pending_events", values, "status = 'error'", null);
+    }
+
     /** Elimina todos los datos locales (cola y configuración del dispositivo). */
     public void clearAll() {
         SQLiteDatabase database = helper.getWritableDatabase();
