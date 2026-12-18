@@ -5,4 +5,4 @@ backend/target/
 frontend/node_modules/
 frontend/dist/
 frontend/.env
-public/nomia-familiar-android.apk
+frontend/public/*.apk
