@@ -1,0 +1,6 @@
+target
+.git
+.env
+.env.*
+storage
+.cargo/config.local.toml

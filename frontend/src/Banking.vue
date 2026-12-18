@@ -20,7 +20,7 @@ import { identifyCubanBank } from './bankIdentification.js'
 const props = defineProps({ api: { type: Function, required: true }, selectedHouseId: { type: [String, Number], default: null } })
 const selectedHouseId = computed(() => props.selectedHouseId)
 const native = isBankingSmsAvailable()
-const androidAppDownload = `${import.meta.env.BASE_URL}economia-familiar-android.apk`
+const androidAppDownload = `${import.meta.env.BASE_URL}nomia-familiar-android.apk`
 
 const loading = ref(true), busy = ref(false), error = ref(''), notice = ref('')
 const devices = ref([]), events = ref([]), balances = ref([]), houses = ref([]), catalog = ref([])
@@ -290,7 +290,7 @@ async function dismissEvent() { await run(async () => {
     <q-banner v-if="!native" class="info" rounded>
       <template #avatar><q-icon name="phone_android" /></template>
       La lectura de SMS y la sincronización automática solo están disponibles en la aplicación Android. Descárgala e instálala en tu teléfono para vincularlo y usar este módulo.
-      <template #action><q-btn tag="a" :href="androidAppDownload" download="economia-familiar-android.apk" unelevated no-caps color="primary" icon="download" label="Descargar aplicación Android" /></template>
+      <template #action><q-btn tag="a" :href="androidAppDownload" download="nomia-familiar-android.apk" unelevated no-caps color="primary" icon="download" label="Descargar aplicación Android" /></template>
     </q-banner>
 
     <div class="panel">

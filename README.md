@@ -4,6 +4,28 @@ Aplicación de finanzas por casa con inicio de sesión y administración de usua
 
 Laravel Rust está en beta y puede introducir cambios incompatibles antes de la versión 1.0. Requiere Rust 1.99 o superior, Node.js y PostgreSQL.
 
+## Ejecutar con Docker Compose
+
+Instala Docker Desktop con Compose. Copia `.env.example` de la raíz a `.env` y configura:
+
+- `PUBLIC_URL`: origen accesible desde el teléfono, por ejemplo `http://192.168.1.10:8080` con la IP LAN del equipo. No uses `localhost` ni `backend` para una APK instalada en otro dispositivo. El puerto debe coincidir con `WEB_PORT`. Para acceso público utiliza HTTPS con un proxy inverso y certificado válido.
+- `POSTGRES_PASSWORD`: contraseña propia compuesta solo por letras y números, para que sea válida también en la URL de conexión. Cambiarla después de inicializar el volumen no cambia automáticamente la contraseña de PostgreSQL.
+- `APP_KEY`: clave aleatoria y estable. En PowerShell puedes generar una con `$bytes = [byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Fill($bytes); 'base64:' + [Convert]::ToBase64String($bytes)` y copiar el resultado al `.env`. Consérvala entre reinicios y despliegues.
+- `RUN_MIGRATIONS=1` ejecuta migraciones al arrancar el backend; `0` las omite. `RUN_SEEDERS=1` ejecuta el seeder predeterminado en cada arranque; `0` lo omite. En una base nueva activa las migraciones. El seeder actual crea un usuario de prueba y puede fallar o duplicar datos si se ejecuta repetidamente; déjalo en `0` salvo que lo necesites.
+
+```powershell
+Copy-Item .env.example .env
+# Edita .env antes de continuar.
+docker compose up --build -d
+docker compose exec backend app admin:create
+```
+
+Abre la dirección `PUBLIC_URL` y usa el comando interactivo para crear el primer administrador. La web redirige `/api` al backend; la base de datos permanece en el volumen `postgres_data`. La primera construcción descarga dependencias de Rust, Node, Android SDK y Gradle y puede tardar bastante. Cada reconstrucción del frontend compila una APK **debug** y, al iniciar el contenedor, copia `nomia-familiar-android.apk` en `frontend/public` y la ofrece desde la web. No es una APK firmada para distribución de producción.
+
+La URL se incorpora a la APK durante la compilación. Si cambia, actualiza `.env` y ejecuta `docker compose up --build -d` para regenerarla; el teléfono debe poder acceder a esa dirección. Para Android con HTTPS, configura `CORS_ALLOWED_ORIGINS` con el origen de la WebView (`https://` seguido del nombre de host de `PUBLIC_URL`, sin puerto); valida el inicio de sesión en el dispositivo. La APK debug permite HTTP para pruebas en red local. Consulta [APK_ANDROID.md](APK_ANDROID.md) para conocer las limitaciones móviles y de SMS.
+
+Para detener los servicios usa `docker compose down`; el volumen de la base se conserva. `docker compose down -v` elimina también los datos y debe usarse solo si se desea borrar la base.
+
 ## Iniciar sin Docker
 
 Antes de iniciar, aplica las migraciones y crea el primer administrador de forma interactiva:

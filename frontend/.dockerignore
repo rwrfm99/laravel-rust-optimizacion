@@ -1,0 +1,10 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+public/*.apk
+src-capacitor/android/.gradle
+src-capacitor/android/build
+src-capacitor/android/app/build
+src-capacitor/android/local.properties
