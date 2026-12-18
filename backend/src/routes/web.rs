@@ -53,7 +53,9 @@ pub fn routes(route: &mut Router) {
         route.post("/api/houses", houses::store);
         route.put("/api/houses/{house}/profile", houses::update);
         route.get("/api/houses/{house}/memberships", house_memberships::index);
-        route.post("/api/houses/{house}/invitations", house_memberships::store);
+        route
+            .post("/api/houses/{house}/invitations", house_memberships::store)
+            .middleware(Throttle::per_minute(5).bucket("house-invitations"));
         route.delete(
             "/api/houses/{house}/memberships/{membership}",
             house_memberships::destroy,

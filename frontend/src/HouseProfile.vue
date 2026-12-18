@@ -4,6 +4,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import PlaceSearch from './PlaceSearch.vue'
 import HouseCurrencies from './HouseCurrencies.vue'
+import HouseMembers from './HouseMembers.vue'
 
 const props = defineProps({ house: { type: Object, required: true }, countries: { type: Array, default: () => [] }, currencyCatalog: { type: Array, default: () => [] }, api: { type: Function, required: true } })
 const emit = defineEmits(['updated'])
@@ -87,6 +88,7 @@ onBeforeUnmount(closeMap)
     </q-card-section></q-card></q-dialog>
   </section>
   <HouseCurrencies :house="house" :currency-catalog="currencyCatalog" :api="api" @updated="emit('updated', $event)" />
+  <HouseMembers v-if="house.is_owner" :house="house" :api="api" />
 </template>
 
 <style scoped>

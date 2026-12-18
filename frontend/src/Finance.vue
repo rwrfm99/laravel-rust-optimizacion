@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import HouseProfile from './HouseProfile.vue'
 import ElectricityEstimate from './ElectricityEstimate.vue'
 import FinancialPlan from './FinancialPlan.vue'
@@ -188,7 +188,14 @@ function unlinkLoan(id) {
     if (transaction.loan_id === id) transaction.loan_id = null
   }
 }
-onMounted(loadInitial)
+function refreshHouseAccess() {
+  void loadHouses().catch(e => { error.value = e.message })
+}
+onMounted(() => {
+  window.addEventListener('house-access-updated', refreshHouseAccess)
+  void loadInitial()
+})
+onUnmounted(() => window.removeEventListener('house-access-updated', refreshHouseAccess))
 </script>
 
 <template>

@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import Finance from './Finance.vue'
 import Nomenclators from './Nomenclators.vue'
+import HouseInvitations from './HouseInvitations.vue'
 import Banking from './Banking.vue'
 import logo from './sp-system-logo.png'
 import { useQuasar } from 'quasar'
@@ -12,7 +13,7 @@ import { disconnectBankingSms, isBankingSmsAvailable } from './services/banking-
 // La URL absoluta se reserva para la app nativa, que no comparte el origen web.
 const API_BASE = Capacitor.isNativePlatform() ? (import.meta.env.VITE_API_BASE_URL || '') : ''
 
-const routePages = new Set(['inicio', 'movimientos', 'presupuestos', 'prestamos', 'deudas', 'financiamientos', 'bancos', 'casas', 'nomencladores', 'admin'])
+const routePages = new Set(['inicio', 'movimientos', 'presupuestos', 'prestamos', 'deudas', 'financiamientos', 'bancos', 'casas', 'invitaciones', 'nomencladores', 'admin'])
 const adminPages = new Set(['admin'])
 function pageFromUrl() {
   const candidate = window.location.hash.match(/^#\/([^/?#]+)/)?.[1]
@@ -35,6 +36,7 @@ const navigation = [
   { key: 'financiamientos', label: 'Financiamientos', icon: 'payments' },
   { key: 'bancos', label: 'Bancos', icon: 'account_balance' },
   { key: 'casas', label: 'Casas', icon: 'home_work' },
+  { key: 'invitaciones', label: 'Invitaciones', icon: 'mail' },
   { key: 'nomencladores', label: 'Nomencladores', icon: 'category' },
   { key: 'admin', label: 'Usuarios', icon: 'manage_accounts', admin: true }
 ]
@@ -83,6 +85,10 @@ function navigate(target) {
   if (target === 'admin') void admin()
   else setPage(target)
   if ($q.screen.lt.md) drawer.value = false
+}
+function invitationAccepted() {
+  window.dispatchEvent(new Event('house-access-updated'))
+  notice.value = 'La casa compartida ya aparecerá en tus módulos.'
 }
 async function signIn() { await run(async () => {
   const result = await api('/session', { method: 'POST', body: JSON.stringify(login) })
@@ -166,6 +172,7 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
       <q-banner v-if="error && !dialog" class="message error-message" rounded><template #avatar><q-icon name="error_outline" /></template>{{ error }}<template #action><q-btn flat round icon="close" @click="error = ''" /></template></q-banner>
       <q-banner v-if="notice" class="message success-message" rounded><template #avatar><q-icon name="check_circle_outline" /></template>{{ notice }}<template #action><q-btn flat round icon="close" @click="notice = ''" /></template></q-banner>
       <Finance v-if="user" v-show="financePages.includes(page)" :api="api" :user-id="user.id" :section="page" @show-debts="navigate('deudas')" @show-loans="navigate('prestamos')" @show-financings="navigate('financiamientos')" />
+      <HouseInvitations v-if="user && page === 'invitaciones'" :api="api" @accepted="invitationAccepted" />
       <Nomenclators v-if="user && page === 'nomencladores'" :api="api" />
       <Banking v-if="user && page === 'bancos'" :api="api" />
       <template v-if="!user"><div class="eyebrow"><span></span> TU ESPACIO DE TRABAJO</div><h1>Todo comienza aquí<span class="accent">.</span></h1><p class="lead">Organiza las finanzas de tus casas en un espacio privado.</p>
