@@ -11,6 +11,8 @@ public class BankingAccountBalancesTest {
         List<BankingSmsParser.ParsedEvent> rows = BankingAccountBalances.parse(HEADER + "Cta. MLC; 922595XXXXXX1111 ; 0.50; USD Nomina; 922795XXXXXX2222 ; 3.32; CUP Estimulo; 920295XXXXXX3333 ; 29.88; CUP");
         assertEquals(3, rows.size());
         assertEquals("1111", rows.get(0).cardLast4);
+        assertEquals("922595", rows.get(0).cardFirst6);
+        assertEquals("Cta. MLC", rows.get(0).accountName);
         assertEquals("USD", rows.get(0).currency);
         assertEquals("3.32", rows.get(1).balance);
         assertEquals("3333", rows.get(2).cardLast4);

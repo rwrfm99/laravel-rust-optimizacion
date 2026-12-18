@@ -13,6 +13,7 @@ import {
   syncBankingSmsNow
 } from './services/banking-sms.js'
 import { formatDateTime, localDateFromIso, money, operationLabel, sourceLabel, statusInfo } from './bankingFormat.js'
+import { identifyCubanBank } from './bankIdentification.js'
 
 const props = defineProps({ api: { type: Function, required: true } })
 const native = isBankingSmsAvailable()
@@ -24,8 +25,32 @@ const dialog = ref('')
 const linkForm = reactive({ name: 'Teléfono Android', house: null })
 const confirmForm = reactive({ event: null, kind: 'expense', category: null, description: '', occurredOn: '' })
 const dismissForm = reactive({ event: null, note: '' })
-const historyForm = reactive({ from: '', to: '', limit: 200 })
+const historyForm = reactive({ from: '', to: '', limit: 200, onlyUnifiedBalances: true })
 const unlinkTarget = ref(null)
+const accounts = ref([])
+const editingAccount = ref(null)
+const accountForm = reactive({ house: null, name: '', bank_code: 'BANMET', card_first6: '', card_last4: '' })
+const cardPrefix = ref('')
+const bankFilter = ref(null), operationFilter = ref(null), accountFilter = ref(null)
+const bankOptions = computed(() => [...new Set(events.value.map(event => event.bank_code))].sort())
+const operationOptions = computed(() => [...new Set(events.value.map(event => event.operation))].map(value => ({ label: operationLabel(value), value })))
+const accountOptions = computed(() => accounts.value.map(a => ({ label: `${a.name} · ${a.house_name} · ${a.card_first6}••••${a.card_last4}`, value: a.id })))
+const filteredEvents = computed(() => events.value.filter(event => {
+  const account = accounts.value.find(a => a.id === accountFilter.value)
+  const matchesAccount = !accountFilter.value || (account && event.house_id === account.house_id && event.bank_code === account.bank_code && event.card_first6 && event.card_first6 === account.card_first6 && event.card_last4 === account.card_last4)
+  return matchesAccount && (!bankFilter.value || event.bank_code === bankFilter.value) && (!operationFilter.value || event.operation === operationFilter.value)
+}))
+const bankName = code => ({ BANMET: 'Banco Metropolitano', BANDEC: 'BANDEC', BPA: 'BPA', UNKNOWN: 'Banco no identificado' }[code] || code)
+const accountBalances = account => {
+  const ambiguous = accounts.value.filter(other => other.house_id === account.house_id && other.bank_code === account.bank_code && other.card_last4 === account.card_last4).length !== 1
+  const matches = balances.value.filter(b => b.house_id === account.house_id && b.bank_code === account.bank_code && b.card_last4 === account.card_last4 && (b.card_first6 ? b.card_first6 === account.card_first6 : !ambiguous))
+  const latest = new Map()
+  for (const balance of matches) {
+    const previous = latest.get(balance.currency)
+    if (!previous || new Date(balance.sms_received_at) > new Date(previous.sms_received_at)) latest.set(balance.currency, balance)
+  }
+  return { ambiguous: ambiguous && !latest.size, values: [...latest.values()] }
+}
 
 const pendingCount = computed(() => events.value.filter(event => event.status === 'pending_review').length)
 const confirmCategories = computed(() => catalog.value.filter(item => item.kind === confirmForm.kind).map(item => item.name))
@@ -40,7 +65,28 @@ async function load() {
   devices.value = deviceData.devices; events.value = eventData.events; balances.value = balanceData.balances
 }
 async function refreshSmsStatus() { if (native) smsStatus.value = await getBankingSmsStatus() }
-onMounted(async () => { await run(async () => { await load(); await refreshSmsStatus() }); loading.value = false })
+async function loadAccounts() {
+  const data = await props.api('/houses')
+  houses.value = data.houses
+  const results = await Promise.all(houses.value.map(house => props.api(`/houses/${house.id}/bank-accounts`)))
+  accounts.value = results.flatMap((result, index) => result.accounts.map(account => ({ ...account, house_name: houses.value[index].name, house_id: houses.value[index].id })))
+}
+onMounted(async () => { await run(async () => { await load(); await loadAccounts(); await refreshSmsStatus() }); loading.value = false })
+function openAccount(account = null) { editingAccount.value = account; cardPrefix.value = ''; Object.assign(accountForm, { house: account ? houseOptions.value.find(house => house.id === account.house_id) : houseOptions.value[0] ?? null, name: account?.name ?? '', bank_code: account?.bank_code ?? null, card_first6: account?.card_first6 ?? '', card_last4: account?.card_last4 ?? '' }); error.value = ''; dialog.value = 'account' }
+function identifyAccountBank(value) {
+  cardPrefix.value = value
+  if (/^\d{8}$/.test(value)) {
+    accountForm.card_first6 = value.slice(0, 6)
+    const bank = identifyCubanBank(value)
+    if (bank) accountForm.bank_code = bank
+  }
+}
+async function createAccount() { await run(async () => {
+  if (!accountForm.house?.id) throw new Error('Selecciona una casa.')
+  const base = `/houses/${accountForm.house.id}/bank-accounts`
+  await props.api(editingAccount.value ? `${base}/${editingAccount.value.id}` : base, { method: editingAccount.value ? 'PUT' : 'POST', body: JSON.stringify({ name: accountForm.name.trim(), bank_code: accountForm.bank_code, card_first6: accountForm.card_first6, card_last4: accountForm.card_last4 }) })
+  dialog.value = ''; await loadAccounts(); notice.value = 'Cuenta configurada correctamente.'
+}) }
 
 function deviceState(device) {
   if (device.revoked_at) return { label: 'Revocado', color: 'negative' }
@@ -79,11 +125,11 @@ async function unlinkDevice() { await run(async () => {
 }) }
 
 async function requestReceive() { await run(async () => { await requestBankingSmsReceivePermission(); await refreshSmsStatus() }) }
-function openHistory() { error.value = ''; Object.assign(historyForm, { from: '', to: '', limit: 200 }); dialog.value = 'history' }
+function openHistory() { error.value = ''; Object.assign(historyForm, { from: '', to: '', limit: 200, onlyUnifiedBalances: true }); dialog.value = 'history' }
 async function importHistory() { await run(async () => {
   const permission = await requestBankingSmsHistoryPermission()
   if (!permission.granted) { error.value = 'La importación del historial necesita su propio permiso de lectura de SMS.'; return }
-  const result = await importBankingSmsHistory({ from: historyForm.from || null, to: historyForm.to || null, limit: historyForm.limit })
+  const result = await importBankingSmsHistory({ from: historyForm.from || null, to: historyForm.to || null, limit: historyForm.limit, onlyUnifiedBalances: historyForm.onlyUnifiedBalances })
   dialog.value = ''
   notice.value = `Importación del historial solicitada: ${result.imported ?? 0} eventos en cola, ${result.skipped ?? 0} omitidos.`
   await load(); await refreshSmsStatus()
@@ -183,24 +229,34 @@ async function dismissEvent() { await run(async () => {
     </div>
 
     <div class="panel">
-      <div class="panel-heading"><div><h2>Último saldo informado</h2><p>Saldo reportado por el último SMS de consulta; no es un saldo bancario en tiempo real.</p></div></div>
-      <div v-if="!balances.length" class="empty">Aún no hay saldos informados.</div>
-      <div v-for="balance in balances" :key="balance.id" class="balance-row">
-        <div class="balance-main">
-          <strong>{{ money(balance.available_balance_cents, balance.currency) }}</strong>
-          <small>{{ balance.house_name }} · {{ balance.bank_code }}<template v-if="balance.card_last4"> · ••••{{ balance.card_last4 }}</template> · {{ formatDateTime(balance.sms_received_at) }}</small>
-        </div>
-        <q-badge color="grey">{{ balance.label }}</q-badge>
+      <div class="panel-heading"><div><h2>Saldos de cuentas</h2><p>Último saldo informado por SMS; no es un saldo bancario en tiempo real.</p></div><q-btn outline no-caps color="primary" icon="add" label="Configurar cuenta" :disable="busy" @click="openAccount()" /></div>
+      <div v-if="accounts.length" class="balance-grid">
+        <article v-for="account in accounts" :key="account.id" class="balance-card">
+          <div class="balance-card-heading"><q-icon name="account_balance" size="22px" /><strong>{{ account.name }} · {{ bankName(account.bank_code) }}</strong></div>
+          <span>{{ account.house_name }} · {{ account.card_first6 }}••••{{ account.card_last4 }}</span>
+          <q-btn flat dense no-caps color="primary" icon="edit" label="Editar cuenta" :disable="busy" @click="openAccount(account)" />
+          <small>Los SMS antiguos sin primeros seis dígitos se asocian por coincidencia parcial cuando hay una sola cuenta posible.</small>
+          <small v-if="accountBalances(account).ambiguous">No se puede identificar el saldo: otra cuenta comparte los últimos cuatro dígitos.</small>
+          <small v-else-if="!accountBalances(account).values.length">Aún no hay saldo identificado para esta cuenta.</small>
+          <template v-else v-for="balance in accountBalances(account).values" :key="balance.id"><small>Saldo disponible informado</small><strong class="balance-value">{{ money(balance.available_balance_cents, balance.currency) }}</strong><small>Recibido {{ formatDateTime(balance.sms_received_at) }}</small></template>
+        </article>
       </div>
     </div>
 
     <div class="panel">
       <div class="panel-heading"><div><h2>Operaciones recibidas</h2><p>Ninguna operación se registra automáticamente: revisa y confirma cada evento.</p></div>
       <q-badge v-if="pendingCount" color="warning">{{ pendingCount }} por revisar</q-badge></div>
+      <div class="event-filters" v-if="events.length">
+        <q-select v-model="accountFilter" outlined dense clearable emit-value map-options :options="accountOptions" label="Cuenta" />
+        <q-select v-model="bankFilter" outlined dense clearable :options="bankOptions" label="Banco" />
+        <q-select v-model="operationFilter" outlined dense clearable emit-value map-options :options="operationOptions" label="Tipo de operación" />
+      </div>
+      <p v-if="accountFilter" class="hint">Se muestran solo SMS que identifican la cuenta con los primeros seis y últimos cuatro dígitos. Los demás quedan sin asignar.</p>
       <div v-if="loading" class="empty" role="status">Cargando…</div>
       <div v-else-if="!events.length" class="empty">Aún no hay eventos de SMS.</div>
+      <div v-else-if="!filteredEvents.length" class="empty">No hay operaciones para los filtros seleccionados.</div>
       <template v-else>
-      <div v-for="event in events" :key="event.id" class="event-row">
+      <div v-for="event in filteredEvents" :key="event.id" class="event-row">
         <div class="event-main">
           <div class="event-title">
             <strong>{{ operationLabel(event.operation) }}</strong>
@@ -232,17 +288,28 @@ async function dismissEvent() { await run(async () => {
             <h2 v-else-if="dialog === 'history'">Importar historial de SMS</h2>
             <h2 v-else-if="dialog === 'confirm'">Confirmar operación</h2>
             <h2 v-else-if="dialog === 'dismiss'">Descartar operación</h2>
+            <h2 v-else-if="dialog === 'account'">{{ editingAccount ? 'Editar cuenta' : 'Configurar cuenta' }}</h2>
             <p v-if="dialog === 'link'">El teléfono queda autorizado a enviar eventos de la casa elegida. El token se guarda cifrado en el dispositivo.</p>
             <p v-else-if="dialog === 'unlink'">Se revocará la credencial del dispositivo y se detendrá la sincronización. Los eventos ya recibidos se conservan para auditoría.</p>
             <p v-else-if="dialog === 'history'">Se leerán solo mensajes de PAGOxMOVIL en el rango elegido, en el dispositivo, y se enviarán como eventos pendientes de revisión.</p>
             <p v-else-if="dialog === 'confirm'">Revisa los datos y elige categoría y fecha antes de registrar el movimiento.</p>
             <p v-else-if="dialog === 'dismiss'">El evento se marca como descartado y no se registra ningún movimiento.</p>
+            <p v-else-if="dialog === 'account'">Indica un nombre y los primeros seis y últimos cuatro dígitos de la tarjeta.</p>
           </div>
           <q-btn flat round dense icon="close" aria-label="Cerrar" :disable="busy" @click="dialog = ''" />
         </q-card-section>
         <q-card-section>
           <q-banner v-if="error" class="alert" role="alert" rounded>{{ error }}</q-banner>
-          <q-form v-if="dialog === 'link'" class="editor-form" @submit="linkDevice">
+          <q-form v-if="dialog === 'account'" class="editor-form" @submit="createAccount">
+            <q-select v-model="accountForm.house" outlined :options="houseOptions" label="Casa" :disable="!!editingAccount" :rules="[v => !!v || 'Selecciona una casa']" />
+            <q-input v-model="accountForm.name" outlined label="Nombre de la cuenta" maxlength="100" :rules="[v => !!v?.trim() || 'Indica un nombre']" />
+            <q-input :model-value="cardPrefix" @update:model-value="identifyAccountBank" outlined label="Primeros ocho dígitos para identificar el banco" inputmode="numeric" maxlength="8" :hint="cardPrefix?.length === 8 && !identifyCubanBank(cardPrefix) ? 'Código no reconocido; selecciona el banco manualmente.' : 'Opcional. Si el código es reconocido, se selecciona el banco. Solo se guardan los primeros seis.'" />
+            <q-select v-model="accountForm.bank_code" outlined emit-value map-options :options="[{label: 'Banco Metropolitano', value: 'BANMET'}, {label: 'BANDEC', value: 'BANDEC'}, {label: 'BPA', value: 'BPA'}]" label="Banco" :rules="[v => !!v || 'Selecciona un banco']" />
+            <q-input v-model="accountForm.card_first6" outlined label="Primeros seis dígitos" inputmode="numeric" maxlength="6" :rules="[v => /^\d{6}$/.test(v) || 'Indica seis dígitos']" />
+            <q-input v-model="accountForm.card_last4" outlined label="Últimos cuatro dígitos" inputmode="numeric" maxlength="4" :rules="[v => /^\d{4}$/.test(v) || 'Indica cuatro dígitos']" />
+            <q-btn type="submit" unelevated no-caps color="primary" label="Guardar cuenta" :loading="busy" />
+          </q-form>
+          <q-form v-else-if="dialog === 'link'" class="editor-form" @submit="linkDevice">
             <q-input v-model="linkForm.name" outlined label="Nombre del dispositivo" maxlength="100" required />
             <q-select v-model="linkForm.house" outlined :options="houseOptions" label="Casa" hint="Solo puedes vincular casas a las que tienes acceso" />
             <q-btn type="submit" unelevated no-caps color="primary" label="Vincular" :loading="busy" />
@@ -252,6 +319,8 @@ async function dismissEvent() { await run(async () => {
             <q-btn type="submit" unelevated no-caps color="negative" label="Desconectar" :loading="busy" />
           </q-form>
           <q-form v-else-if="dialog === 'history'" class="editor-form" @submit="importHistory">
+            <q-toggle v-model="historyForm.onlyUnifiedBalances" label="Solo consultas unificadas de cuentas" />
+            <p class="hint">Usa esta opción para recuperar cuentas y saldos sin importar operaciones anteriores.</p>
             <q-input v-model="historyForm.from" outlined label="Desde (opcional)" type="date" />
             <q-input v-model="historyForm.to" outlined label="Hasta (opcional)" type="date" />
             <q-input v-model.number="historyForm.limit" outlined label="Máximo de mensajes" type="number" min="1" max="500" hint="Entre 1 y 500" />
@@ -309,5 +378,12 @@ async function dismissEvent() { await run(async () => {
 .editor-form { display: grid; gap: 17px; }
 .editor .alert { margin: 0 0 16px; }
 .event-summary { display: flex; flex-direction: column; gap: 4px; background: #f7f9fc; border-radius: 10px; padding: 12px 14px; }
+.balance-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; margin-top: 16px; }
+.balance-card { border: 1px solid #dce8f2; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 8px; background: #f8fbfe; color: #274763; }
+.balance-card-heading { display: flex; align-items: center; gap: 9px; color: #07539c; }
+.balance-card span, .balance-card small { color: #687b8d; font-size: 12px; }
+.balance-card .balance-value { font-size: 24px; color: #123e68; }
+.event-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; margin-top: 18px; }
+.configured-accounts { display: grid; gap: 5px; padding: 14px; margin-top: 16px; background: #f7f9fc; border-radius: 10px; color: #526a80; font-size: 13px; }
 @media (max-width: 650px) { .panel-heading { flex-direction: column; } .event-amount { align-items: start; } }
 </style>

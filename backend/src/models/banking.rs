@@ -7,6 +7,18 @@ use sha2::{Digest, Sha256};
 pub const BANKING_SMS_WRITE: &str = "banking:sms:write";
 
 #[model]
+pub struct BankAccount {
+    pub id: u64,
+    pub house_id: u64,
+    pub name: String,
+    pub bank_code: String,
+    pub card_first6: String,
+    pub card_last4: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+#[model]
 pub struct BankingDevice {
     pub id: u64,
     pub user_id: u64,
@@ -50,6 +62,8 @@ pub struct BankingSmsEvent {
     pub provider: String,
     pub source: String,
     pub bank_code: String,
+    #[default]
+    pub card_first6: Option<String>,
     pub card_last4: Option<String>,
     pub currency: String,
     pub operation: String,
@@ -75,6 +89,8 @@ pub struct BankingBalanceSnapshot {
     pub device_id: u64,
     pub event_id: Option<u64>,
     pub bank_code: String,
+    #[default]
+    pub card_first6: Option<String>,
     pub card_last4: Option<String>,
     pub currency: String,
     pub available_balance_cents: i64,

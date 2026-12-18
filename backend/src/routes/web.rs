@@ -1,6 +1,6 @@
 use crate::http::guards::BankingDeviceTokens;
 use crate::http::handlers::{
-    banking_balances, banking_devices, banking_event_reviews, banking_sms_events, budgets, catalog, categories,
+    bank_accounts, banking_balances, banking_devices, banking_event_reviews, banking_sms_events, budgets, catalog, categories,
     countries, currencies, currency_settings, debt_payments, debts, elements, financing_payments, financings,
     house_memberships, houses, loan_payments, loans, plan_lines, roles, sessions, transactions, users,
 };
@@ -17,6 +17,10 @@ pub fn routes(route: &mut Router) {
         .middleware(Throttle::per_minute(60).bucket("banking-ingest"))
         .without_middleware::<PreventRequestForgery>();
     route.middleware(Authenticate).group(|route| {
+        route.get("/api/houses/{house}/bank-accounts", bank_accounts::index);
+        route.post("/api/houses/{house}/bank-accounts", bank_accounts::store);
+        route.put("/api/houses/{house}/bank-accounts/{bank_account}", bank_accounts::update);
+        route.delete("/api/houses/{house}/bank-accounts/{bank_account}", bank_accounts::destroy);
         route.get("/api/banking/devices", banking_devices::index);
         route.post("/api/banking/devices", banking_devices::store);
         route.delete("/api/banking/devices/{banking_device}", banking_devices::destroy);

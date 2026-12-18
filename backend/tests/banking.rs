@@ -1,4 +1,4 @@
-use app::models::{BankingBalanceSnapshot, BankingDevice, BankingSmsEvent, Category, House, Transaction, User};
+use app::models::{BankAccount, BankingBalanceSnapshot, BankingDevice, BankingSmsEvent, Category, House, Transaction, User};
 use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -57,6 +57,28 @@ async fn ingest(app: &Application, token: &str, body: Value) -> TestResponse {
         .header("Authorization", format!("Bearer {token}"))
         .json(body)
         .await
+}
+
+#[laravel::test]
+async fn unified_balance_creates_one_account_scoped_to_the_device_house(app: Application) -> laravel::Result<()> {
+    let (_owner, house, token) = linked_device(&app).await?;
+    let body = event("32a13636-53ef-49d0-878f-c36cd4d9626b", json!({
+        "bank_code": "BANMET", "card_first6": "123456", "card_last4": "7890",
+        "account_name": "Nomina", "operation": "balance_snapshot", "amount": null,
+        "available_balance": "25.00", "template_version": "metropolitano-1"
+    }));
+    ingest(&app, &token, body.clone()).await.assert_accepted();
+    ingest(&app, &token, body.clone()).await.assert_ok();
+    let mut second = body;
+    second["event_id"] = json!("42a13636-53ef-49d0-878f-c36cd4d9626b");
+    ingest(&app, &token, second).await.assert_accepted();
+    assert_eq!(BankAccount::query().filter(BankAccount::house_id.eq(house.id)).count().await?, 1);
+    let account = BankAccount::query().filter(BankAccount::house_id.eq(house.id)).first_or_fail().await?;
+    assert_eq!(account.card_first6, "123456");
+    assert_eq!(account.card_last4, "7890");
+    let stranger = create!(User { name: "Ajeno", email: "other-bank@example.com", password: "password", role: "usuario" }).await?;
+    app.get(format!("/api/houses/{}/bank-accounts", house.id)).acting_as(&stranger).await.assert_not_found();
+    Ok(())
 }
 
 #[laravel::test]

@@ -8,7 +8,7 @@ mod plan_line;
 mod role;
 mod user;
 
-pub use banking::{BANKING_SMS_WRITE, BankingBalanceSnapshot, BankingDevice, BankingSmsEvent};
+pub use banking::{BANKING_SMS_WRITE, BankAccount, BankingBalanceSnapshot, BankingDevice, BankingSmsEvent};
 pub use debt::{Debt, DebtPayment};
 pub use finance::{
     Budget, House, HouseCurrency, HouseExchangeRate, HouseMembership, Transaction, TransactionEquivalent,

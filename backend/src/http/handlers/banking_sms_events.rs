@@ -1,5 +1,5 @@
 use crate::http::handlers::currency_settings;
-use crate::models::{BankingBalanceSnapshot, BankingDevice, BankingSmsEvent, House, User};
+use crate::models::{BankingBalanceSnapshot, BankingDevice, BankingSmsEvent, House, HouseMembership, User};
 use laravel::auth::Authenticated;
 use laravel::db;
 use laravel::model::{create, update};
@@ -41,6 +41,10 @@ pub struct IngestBankingEvent {
     bank_code: String,
     #[validate(max_length(4))]
     card_last4: Option<String>,
+    #[validate(max_length(6))]
+    card_first6: Option<String>,
+    #[validate(max_length(100))]
+    account_name: Option<String>,
     #[validate(required, max_length(3))]
     currency: String,
     #[validate(required, max_length(30))]
@@ -63,6 +67,10 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
     let Some(mut device) = BankingDevice::for_token(token).await? else {
         return Err(laravel::abort(401));
     };
+    let owner = User::find_or_fail(device.user_id).await?;
+    if owner.role != "admin" && !HouseMembership::query().filter(HouseMembership::house_id.eq(device.house_id) & HouseMembership::user_id.eq(owner.id)).exists().await? {
+        return Err(laravel::abort(403));
+    }
 
     if form.provider.trim().to_ascii_uppercase() != "PAGOXMOVIL" {
         invalid!(provider => "Proveedor no admitido.");
@@ -84,6 +92,20 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
         && (last4.len() != 4 || !last4.bytes().all(|b| b.is_ascii_digit()))
     {
         invalid!(card_last4 => "Indica solo los ultimos cuatro digitos de la tarjeta.");
+    }
+    let card_first6 = form.card_first6.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    let account_name = form.account_name.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    if account_name.is_some_and(|name| !name.chars().all(|c| c.is_alphabetic() || c.is_whitespace() || matches!(c, '.' | '-' | '_'))) {
+        invalid!(account_name => "Nombre de cuenta no válido.");
+    }
+    if account_name.is_some() != card_first6.is_some() {
+        invalid!(account_name => "La consulta debe incluir nombre y número parcial de cuenta.");
+    }
+    if card_first6.is_some_and(|v| v.len() != 6 || !v.bytes().all(|b| b.is_ascii_digit())) {
+        invalid!(card_first6 => "Indica exactamente seis dígitos.");
+    }
+    if card_first6.is_some() && (card_last4.is_none() || form.available_balance.is_none() || form.operation != "balance_snapshot" || form.template_version != "metropolitano-1" || bank_code != "BANMET") {
+        invalid!(card_first6 => "La identidad solo se admite en consultas de saldo reconocidas.");
     }
     let currency = form.currency.trim().to_ascii_uppercase();
     if currency.len() != 3
@@ -126,7 +148,7 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
 
     // The hash covers every ingested field, so the same event id with different
     // content is rejected instead of silently replacing the stored event.
-    let payload = json!({
+    let mut payload = json!({
         "event_id": form.event_id.to_string(),
         "provider": PROVIDER,
         "source": form.source,
@@ -141,6 +163,10 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
         "sms_received_at": form.sms_received_at.to_string(),
         "template_version": form.template_version,
     });
+    if card_first6.is_some() || account_name.is_some() {
+        payload["card_first6"] = json!(card_first6);
+        payload["account_name"] = json!(account_name);
+    }
     let payload_hash = hex::encode(Sha256::digest(payload.to_string()));
 
     if let Some(existing) = BankingSmsEvent::first_where(
@@ -184,12 +210,25 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
         None
     };
     db::transaction(async |_| {
+        if let (Some(first6), Some(last4), Some(name)) = (card_first6, card_last4, account_name) {
+            use laravel::db::values;
+            db::table("bank_accounts").insert_or_ignore([values! {
+                house_id: device.house_id,
+                name: name,
+                bank_code: &bank_code,
+                card_first6: first6,
+                card_last4: last4,
+                created_at: laravel::now(),
+                updated_at: laravel::now(),
+            }]).await?;
+        }
         let event = create!(BankingSmsEvent {
             device_id: device.id,
             event_id: form.event_id,
             provider: PROVIDER,
             source: &form.source,
             bank_code: &bank_code,
+            card_first6: card_first6,
             card_last4: card_last4,
             currency: &currency,
             operation: &form.operation,
@@ -212,6 +251,7 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
                 device_id: device.id,
                 event_id: Some(event.id),
                 bank_code: &bank_code,
+                card_first6: card_first6,
                 card_last4: card_last4,
                 currency: &currency,
                 available_balance_cents: balance,
@@ -236,6 +276,7 @@ pub async fn index(auth: Authenticated<User>) -> laravel::Result<Json<Value>> {
         .await?;
     let mut items = Vec::new();
     for device in devices {
+        if auth.role != "admin" && !HouseMembership::query().filter(HouseMembership::house_id.eq(device.house_id) & HouseMembership::user_id.eq(auth.id)).exists().await? { continue; }
         let house = House::find_or_fail(device.house_id).await?;
         let events = BankingSmsEvent::query()
             .filter(BankingSmsEvent::device_id.eq(device.id))
@@ -247,6 +288,7 @@ pub async fn index(auth: Authenticated<User>) -> laravel::Result<Json<Value>> {
         for event in events {
             let mut item = json!(event);
             item["house_name"] = json!(house.name);
+            item["house_id"] = json!(house.id);
             item["device_name"] = json!(device.name);
             items.push(item);
         }

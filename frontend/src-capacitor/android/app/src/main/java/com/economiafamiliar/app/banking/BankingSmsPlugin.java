@@ -133,6 +133,7 @@ public class BankingSmsPlugin extends Plugin {
         }
         Integer requested = call.getInt("limit");
         int limit = requested == null || requested <= 0 ? 200 : Math.min(requested, MAX_HISTORY_LIMIT);
+        boolean onlyUnifiedBalances = Boolean.TRUE.equals(call.getBoolean("onlyUnifiedBalances", false));
         long fromMillis = dayStart(call.getString("from"));
         long toMillis = dayEnd(call.getString("to"));
 
@@ -165,7 +166,7 @@ public class BankingSmsPlugin extends Plugin {
         try {
             while (cursor != null && cursor.moveToNext()) {
                 java.util.List<BankingSmsParser.ParsedEvent> events = BankingAccountBalances.parse(cursor.getString(2));
-                if (events.isEmpty()) {
+                if (events.isEmpty() && !onlyUnifiedBalances) {
                     BankingSmsParser.ParsedEvent event = BankingSmsParser.parse(cursor.getString(2));
                     if (event != null) events.add(event);
                 }

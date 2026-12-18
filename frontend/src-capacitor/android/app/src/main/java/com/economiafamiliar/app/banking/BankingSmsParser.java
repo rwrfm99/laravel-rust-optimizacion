@@ -65,6 +65,8 @@ public final class BankingSmsParser {
         /** Saldo disponible informado como cadena, o null. */
         public final String balance;
         public final String templateVersion;
+        public String cardFirst6;
+        public String accountName;
 
         ParsedEvent(String operation, String bankCode, String cardLast4, String currency, String amount, String balance) {
             this(operation, bankCode, cardLast4, currency, amount, balance, TEMPLATE_VERSION);

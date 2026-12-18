@@ -22,6 +22,8 @@ public final class BankingSmsEventJson {
             json.put("source", source);
             putOrNull(json, "bank_code", event.bankCode);
             putOrNull(json, "card_last4", event.cardLast4);
+            if (event.cardFirst6 != null) json.put("card_first6", event.cardFirst6);
+            if (event.accountName != null) json.put("account_name", event.accountName);
             putOrNull(json, "currency", event.currency);
             putOrNull(json, "operation", event.operation);
             putOrNull(json, "amount", event.amount);
