@@ -34,6 +34,11 @@ export function monthlyActuals(transactions, month) {
   return totals
 }
 
+export function balanceBeforeMonth(transactions, month) {
+  const totals = monthlyActuals(transactions.filter(item => item.occurred_on.slice(0, 7) < month), '')
+  return totals.income - totals.expense
+}
+
 // Los pagos pasados reducen el saldo; las cuotas futuras son estimaciones, no pagos.
 export function financingPlan(financings, month, todayMonth, currency) {
   const toIndex = value => Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7)) - 1

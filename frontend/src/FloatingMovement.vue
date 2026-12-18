@@ -53,11 +53,27 @@ onUnmounted(() => window.removeEventListener('resize', resize))
     aria-label="Añadir movimiento. Usa las flechas para mover este botón."
     title="Añadir movimiento · arrastra para mover" @pointerdown="down" @pointermove="move"
     @pointerup="up" @pointercancel="cancel" @keydown="moveKey" @click="activate">
-    <q-icon name="add" size="28px" />
+    <q-icon name="add" size="28px" class="movement-icon" />
   </button>
 </template>
 
 <style scoped>
 .floating-movement{position:fixed;z-index:1000;width:56px;height:56px;border:0;border-radius:50%;display:grid;place-items:center;background:#5965de;color:white;box-shadow:0 8px 24px #27378355;cursor:grab;touch-action:none}
 .floating-movement:active{cursor:grabbing}.floating-movement:focus-visible{outline:3px solid #253ca3;outline-offset:3px}.floating-movement:disabled{opacity:.5;cursor:not-allowed}
+
+@media (prefers-reduced-motion: no-preference) {
+  .floating-movement:not(:disabled) .movement-icon {
+    animation: movement-tilt 2.25s ease-in-out 2;
+  }
+
+  .floating-movement:is(:active, :focus-visible) .movement-icon {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes movement-tilt {
+  0%, 15%, 42%, 100% { transform: rotate(0deg); }
+  26% { transform: rotate(-10deg); }
+  34% { transform: rotate(6deg); }
+}
 </style>
