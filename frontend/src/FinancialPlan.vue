@@ -175,8 +175,7 @@ onMounted(() => { void load(); void loadDebts(); void loadFinancings() })
 
 <template>
   <section class="plan" aria-labelledby="finance-page-title">
-    <div class="plan-actions">
-      <q-input v-if="section !== 'inicio'" v-model="month" outlined dense type="month" aria-label="Mes del plan" />
+    <div v-if="section === 'presupuestos'" class="plan-actions">
       <q-btn v-if="section === 'presupuestos'" unelevated no-caps color="primary" icon="add"
         label="Añadir concepto" :disable="loading || busy || !validMonth" @click="openNew()" />
     </div>
@@ -303,5 +302,5 @@ onMounted(() => { void load(); void loadDebts(); void loadFinancings() })
 </style>
 
 <style scoped>
-.first-stats{margin-bottom:18px}.summary-heading{align-items:center}.summary-heading h2{margin:0}@media(max-width:650px){.summary-heading{flex-direction:row;align-items:center}.summary-heading .plan-actions{width:auto}}.summary-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.summary-cards>article{min-width:0}@media(max-width:900px){.summary-cards{grid-template-columns:1fr}}.plan-insights,.actual-categories{margin-top:15px}.actual-fill{background:#0753a2}.adult-input{max-width:340px;margin-top:18px}.plan-actions>.q-input{flex:0 0 190px;width:190px}.actual-empty{grid-template-columns:repeat(4,minmax(0,1fr))}.detail-amount{text-align:right;white-space:nowrap}.annual-legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:#657488}.annual-legend span{display:flex;align-items:center;gap:6px}.annual-legend i{width:9px;height:9px;border-radius:2px}.legend-income{background:#0753a2}.legend-target{background:#5b9b85}@media(max-width:900px){.actual-empty{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.actual-empty{grid-template-columns:1fr}}
+.first-stats{margin-bottom:18px}.summary-heading{align-items:center}.summary-heading h2{margin:0}@media(max-width:650px){.summary-heading{flex-direction:row;align-items:center}.summary-heading .plan-actions{width:auto}}.summary-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.summary-cards>article{min-width:0}@media(max-width:900px){.summary-cards{grid-template-columns:1fr}}.plan-insights,.actual-categories{margin-top:15px}.actual-fill{background:#0753a2}.adult-input{max-width:340px;margin-top:18px}.actual-empty{grid-template-columns:repeat(4,minmax(0,1fr))}.detail-amount{text-align:right;white-space:nowrap}.annual-legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:#657488}.annual-legend span{display:flex;align-items:center;gap:6px}.annual-legend i{width:9px;height:9px;border-radius:2px}.legend-income{background:#0753a2}.legend-target{background:#5b9b85}@media(max-width:900px){.actual-empty{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.actual-empty{grid-template-columns:1fr}}
 </style>

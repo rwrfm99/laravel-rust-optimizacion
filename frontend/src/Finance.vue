@@ -11,6 +11,7 @@ import LoanReminders from './LoanReminders.vue'
 import FloatingMovement from './FloatingMovement.vue'
 import ModuleHelp from './ModuleHelp.vue'
 import { currencyFlag } from './currencies.js'
+import MonthPicker from './MonthPicker.vue'
 
 const props = defineProps({ api: { type: Function, required: true }, userId: { type: [String, Number], required: true }, section: { type: String, default: 'inicio' }, selectedHouseId: { type: [String, Number], default: null } })
 const emit = defineEmits(['show-debts', 'show-loans', 'show-financings', 'update:selectedHouseId'])
@@ -218,7 +219,7 @@ onUnmounted(() => window.removeEventListener('house-access-updated', refreshHous
         <h1 id="finance-page-title">{{ heading[0] }}</h1>
         <ModuleHelp :key="section" :module="section" />
       </div>
-      <q-input v-if="section === 'inicio'" v-model="planMonth" outlined dense type="month" aria-label="Mes del resumen" class="summary-month-picker" />
+      <MonthPicker v-if="['inicio', 'presupuestos'].includes(section)" v-model="planMonth" class="header-period-picker" />
       <q-btn v-if="section === 'movimientos'" unelevated no-caps class="primary-button" icon="add" label="Registrar movimiento" :disable="!houseReady || busy" @click="openDialog('movement')" />
       <q-btn v-if="section === 'casas'" outline no-caps class="secondary-button" icon="add_home"
         label="Nueva casa" :disable="loadingHouses || !housesLoaded || busy" @click="openDialog('house')" />
@@ -353,7 +354,7 @@ onUnmounted(() => window.removeEventListener('house-access-updated', refreshHous
 <style scoped>
 .finance-top { align-items: center; }
 .finance-top h1 { margin: 0; font-size: 23px; line-height: 1.3; letter-spacing: 0; color: #24354a; }
-.summary-month-picker { flex: 0 0 190px; width: 190px; margin-left: auto; }
+.header-period-picker { flex: 0 0 184px; width: 184px; margin-left: auto; }
 @media(max-width:650px) { .finance-top { flex-direction: row; align-items: center; flex-wrap: wrap; } }
 .toolbar-house-select { min-width: 150px; max-width: min(220px, 38vw); color: #24354a; background: white; border-radius: 8px; }
 @media(max-width:600px) { .toolbar-house-select { width: 100%; max-width: 120px; min-width: 0; } }
