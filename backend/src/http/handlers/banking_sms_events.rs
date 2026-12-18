@@ -10,7 +10,7 @@ use laravel::validation::{ValidRequest, invalid};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-/// Only SMS from this provider are ever ingested.
+/// Only recognized SMS from the allow-listed providers are ever ingested.
 pub const PROVIDERS: [&str; 2] = ["PAGOXMOVIL", "FINCIMEX"];
 
 /// Operations the API accepts. New operations require real anonymized samples
@@ -192,7 +192,12 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
     )
     .await?
     {
-        if existing.payload_hash == payload_hash {
+        // A live broadcast and a later history import can represent the same SMS.
+        // Keep their source for provenance while accepting either ingestion order.
+        let other_source = if form.source == "android_sms" { "android_sms_history" } else { "android_sms" };
+        payload["source"] = json!(other_source);
+        let alternate_hash = hex::encode(Sha256::digest(payload.to_string()));
+        if existing.payload_hash == payload_hash || existing.payload_hash == alternate_hash {
             return Ok(Json(json!({ "event_id": existing.event_id, "status": "duplicate" })).into_response());
         }
         invalid!(event_id => "El identificador de evento ya fue usado con contenido diferente.");

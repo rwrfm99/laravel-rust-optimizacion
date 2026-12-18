@@ -30,6 +30,9 @@ public class BankingSmsParserTest {
         assertEquals("fincimex-1", event.templateVersion);
         assertNull(event.cardFirst6);
         assertNull(event.cardLast4);
+        var actualFormat = BankingSmsParser.parse("FINCIMEX:  La consulta de saldo de su Tarjeta Clasica fue completada.\n Saldo Disponible: 0.09 USD");
+        assertEquals("balance_snapshot", actualFormat.operation);
+        assertEquals("0.09", actualFormat.balance);
     }
 
     @Test

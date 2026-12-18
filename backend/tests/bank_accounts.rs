@@ -21,3 +21,22 @@ async fn accounts_validate_duplicates_and_house_access(app: Application) -> lara
     app.delete(format!("/api/houses/{}/bank-accounts/{}", other.id, account.id)).acting_as(&user).header("Accept", "application/json").await.assert_not_found();
     Ok(())
 }
+
+#[laravel::test]
+async fn fincimex_cards_can_be_configured_without_accepting_full_card_numbers(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let house = create!(House { name: "Casa FINCIMEX", currency: "CUP" }).await?;
+    create!(HouseMembership { house_id: house.id, user_id: user.id }).await?;
+    let path = format!("/api/houses/{}/bank-accounts", house.id);
+    app.post(&path)
+        .acting_as(&user)
+        .json(json!({"name":"Tarjeta Clásica", "bank_code":"FINCIMEX", "card_first6":"123456", "card_last4":"7890"}))
+        .await
+        .assert_ok();
+    app.post(&path)
+        .acting_as(&user)
+        .json(json!({"name":"Tarjeta Clásica", "bank_code":"FINCIMEX", "card_first6":"123456789012", "card_last4":"7890"}))
+        .await
+        .assert_unprocessable();
+    Ok(())
+}

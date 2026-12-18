@@ -7,7 +7,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Convierte SMS de PAGOxMOVIL en eventos financieros normalizados.
+ * Convierte SMS compatibles de PAGOxMOVIL y FINCIMEX en eventos normalizados.
  *
  * ADVERTENCIA: las plantillas "demo-1" de esta clase son SINTÉTICAS y están
  * pendientes de validación con muestras reales anonimizadas. Nunca actives el
@@ -55,7 +55,7 @@ public final class BankingSmsParser {
     private static final Pattern MET_RECEIVED = Pattern.compile(
         "^El titular del telefono [0-9]+ le ha realizado una transferencia a la cuenta [0-9]+ de (" + AMOUNT + ") (" + CURRENCY + ")\\. Nro\\. Transaccion [A-Za-z0-9]+\\. Fecha: \\d{2}/\\d{2}/\\d{4}\\.?$", Pattern.CASE_INSENSITIVE);
     private static final Pattern FINCIMEX_BALANCE = Pattern.compile(
-        "^FINCIMEX: La consulta de saldo de su tar[jg]eta cl[aá]sica fue completa\\. Saldo disponible:? (" + AMOUNT + ") (" + CURRENCY + ")\\.?$", Pattern.CASE_INSENSITIVE);
+        "^FINCIMEX: La consulta de saldo de su tar[jg]eta cl[aá]sica fue completa(?:da)?\\. Saldo disponible:? (" + AMOUNT + ") (" + CURRENCY + ")\\.?$", Pattern.CASE_INSENSITIVE);
 
     /** Evento financiero normalizado, sin el texto crudo del SMS. */
     public static final class ParsedEvent {
@@ -93,7 +93,7 @@ public final class BankingSmsParser {
 
     private BankingSmsParser() {}
 
-    /** El remitente debe coincidir exactamente con PAGOxMOVIL (trim, sin mayúsculas). */
+    /** El remitente debe coincidir exactamente con PAGOxMOVIL o FINCIMEX. */
     public static boolean isFromProvider(String sender) {
         return sender != null && (sender.trim().equalsIgnoreCase(PROVIDER) || sender.trim().equalsIgnoreCase(FINCIMEX_SENDER));
     }

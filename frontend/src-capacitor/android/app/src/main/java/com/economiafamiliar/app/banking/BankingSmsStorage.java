@@ -235,6 +235,18 @@ public final class BankingSmsStorage {
         return countWhere("status = 'error'");
     }
 
+    public String latestFailureReason() {
+        Cursor cursor = helper.getReadableDatabase().query(
+            "pending_events", new String[] { "last_error" }, "status = 'error'",
+            null, null, null, "id DESC", "1"
+        );
+        try {
+            return cursor.moveToFirst() ? cursor.getString(0) : null;
+        } finally {
+            cursor.close();
+        }
+    }
+
     private int countWhere(String where) {
         Cursor cursor = helper.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM pending_events WHERE " + where, null);
         try {
@@ -246,6 +258,21 @@ public final class BankingSmsStorage {
 
     public void deleteEvent(long id) {
         helper.getWritableDatabase().delete("pending_events", "id = ?", new String[] { String.valueOf(id) });
+    }
+
+    public int discardPendingHistory() {
+        int removed = 0;
+        for (PendingEvent event : pendingEvents(Integer.MAX_VALUE)) {
+            try {
+                if ("android_sms_history".equals(new org.json.JSONObject(event.payload).optString("source"))) {
+                    deleteEvent(event.id);
+                    removed++;
+                }
+            } catch (org.json.JSONException ignored) {
+                // Un evento ilegible permanece para revisión.
+            }
+        }
+        return removed;
     }
 
     public int incrementAttempts(long id) {

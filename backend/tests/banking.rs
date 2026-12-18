@@ -7,6 +7,16 @@ use serde_json::{Value, json};
 const RECEIVED_AT: &str = "2026-12-17T09:00:00-05:00";
 
 #[laravel::test]
+async fn live_sms_and_history_import_share_one_event(app: Application) -> laravel::Result<()> {
+    let (_, _, token) = linked_device(&app).await?;
+    let id = "a2a13636-53ef-49d0-878f-c36cd4d9626b";
+    ingest(&app, &token, event(id, json!({}))).await.assert_accepted();
+    ingest(&app, &token, event(id, json!({"source":"android_sms_history"}))).await.assert_ok();
+    assert_eq!(BankingSmsEvent::query().get().await?.len(), 1);
+    Ok(())
+}
+
+#[laravel::test]
 async fn preserves_sms_details_and_rejects_sensitive_content(app: Application) -> laravel::Result<()> {
     let (_, _, token) = linked_device(&app).await?;
     let id = "f2a13636-53ef-49d0-878f-c36cd4d9626b";
@@ -83,6 +93,31 @@ async fn mobile_plan_payment_stays_pending_review(app: Application) -> laravel::
     let saved = events.iter().find(|event| event.event_id.to_string() == id).expect("evento guardado");
     assert_eq!(saved.status, "pending_review");
     assert!(saved.transaction_id.is_none());
+    Ok(())
+}
+
+#[laravel::test]
+async fn fincimex_balance_can_be_linked_to_a_partially_identified_account(app: Application) -> laravel::Result<()> {
+    let (owner, house, token) = linked_device(&app).await?;
+    let body = event("52a13636-53ef-49d0-878f-c36cd4d9626b", json!({
+        "provider": "FINCIMEX", "bank_code": "FINCIMEX", "operation": "balance_snapshot",
+        "card_last4": null, "amount": null, "available_balance": "14.09", "currency": "USD", "template_version": "fincimex-1"
+    }));
+    ingest(&app, &token, body).await.assert_accepted();
+    let event = BankingSmsEvent::query().first_or_fail().await?;
+    app.post(format!("/api/banking/sms/events/{}/account", event.id))
+        .acting_as(&owner)
+        .json(json!({"name":"Mi Clásica", "card_first6":"123456", "card_last4":"7890"}))
+        .await
+        .assert_ok();
+    let configured = BankingSmsEvent::find_or_fail(event.id).await?;
+    assert_eq!(configured.card_first6.as_deref(), Some("123456"));
+    assert_eq!(configured.card_last4.as_deref(), Some("7890"));
+    let account = BankAccount::query().filter(BankAccount::house_id.eq(house.id)).first_or_fail().await?;
+    assert_eq!(account.bank_code, "FINCIMEX");
+    let snapshot = BankingBalanceSnapshot::query().first_or_fail().await?;
+    assert_eq!(snapshot.card_first6.as_deref(), Some("123456"));
+    assert_eq!(snapshot.card_last4.as_deref(), Some("7890"));
     Ok(())
 }
 

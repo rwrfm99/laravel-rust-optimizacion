@@ -4,6 +4,7 @@ import {
   bankingSmsApiBaseUrl,
   configureBankingSms,
   disconnectBankingSms,
+  discardPendingBankingSmsHistory,
   getBankingSmsStatus,
   importBankingSmsHistory,
   isBankingSmsAvailable,
@@ -29,6 +30,7 @@ const historyForm = reactive({ from: '', to: '', limit: 200, onlyUnifiedBalances
 const unlinkTarget = ref(null)
 const accounts = ref([])
 const editingAccount = ref(null)
+const fincimexBalanceEvent = ref(null)
 const accountForm = reactive({ house: null, name: '', bank_code: 'BANMET', card_first6: '', card_last4: '' })
 const cardPrefix = ref('')
 const bankFilter = ref(null), operationFilter = ref(null), accountFilter = ref(null)
@@ -37,13 +39,20 @@ const operationOptions = computed(() => [...new Set(events.value.map(event => ev
 const accountOptions = computed(() => accounts.value.map(a => ({ label: `${a.name} · ${a.house_name} · ${a.card_first6}••••${a.card_last4}`, value: a.id })))
 const filteredEvents = computed(() => events.value.filter(event => {
   const account = accounts.value.find(a => a.id === accountFilter.value)
-  const matchesAccount = !accountFilter.value || (account && event.house_id === account.house_id && event.bank_code === account.bank_code && event.card_first6 && event.card_first6 === account.card_first6 && event.card_last4 === account.card_last4)
+  const unnumberedFincimexMatches = account && event.bank_code === 'FINCIMEX' && !event.card_first6 && !event.card_last4
+    && accounts.value.filter(a => a.house_id === event.house_id && a.bank_code === 'FINCIMEX').length === 1
+    && account.house_id === event.house_id && account.bank_code === 'FINCIMEX'
+  const matchesAccount = !accountFilter.value || (account && event.house_id === account.house_id && event.bank_code === account.bank_code && event.card_first6 && event.card_first6 === account.card_first6 && event.card_last4 === account.card_last4) || unnumberedFincimexMatches
   return matchesAccount && (!bankFilter.value || event.bank_code === bankFilter.value) && (!operationFilter.value || event.operation === operationFilter.value)
 }))
 const bankName = code => ({ BANMET: 'Banco Metropolitano', BANDEC: 'BANDEC', BPA: 'BPA', FINCIMEX: 'FINCIMEX', UNKNOWN: 'Banco no identificado' }[code] || code)
 const accountBalances = account => {
   const ambiguous = accounts.value.filter(other => other.house_id === account.house_id && other.bank_code === account.bank_code && other.card_last4 === account.card_last4).length !== 1
-  const matches = balances.value.filter(b => b.house_id === account.house_id && b.bank_code === account.bank_code && b.card_last4 === account.card_last4 && (b.card_first6 ? b.card_first6 === account.card_first6 : !ambiguous))
+  const uniqueFincimex = account.bank_code === 'FINCIMEX' && accounts.value.filter(other => other.house_id === account.house_id && other.bank_code === 'FINCIMEX').length === 1
+  const matches = balances.value.filter(b => b.house_id === account.house_id && b.bank_code === account.bank_code && (
+    (b.card_last4 === account.card_last4 && (b.card_first6 ? b.card_first6 === account.card_first6 : !ambiguous))
+    || (uniqueFincimex && !b.card_first6 && !b.card_last4)
+  ))
   const latest = new Map()
   for (const balance of matches) {
     const previous = latest.get(balance.currency)
@@ -71,8 +80,15 @@ async function loadAccounts() {
   const results = await Promise.all(houses.value.map(house => props.api(`/houses/${house.id}/bank-accounts`)))
   accounts.value = results.flatMap((result, index) => result.accounts.map(account => ({ ...account, house_name: houses.value[index].name, house_id: houses.value[index].id })))
 }
-onMounted(async () => { await run(async () => { await load(); await loadAccounts(); await refreshSmsStatus() }); loading.value = false })
-function openAccount(account = null) { editingAccount.value = account; cardPrefix.value = ''; Object.assign(accountForm, { house: account ? houseOptions.value.find(house => house.id === account.house_id) : houseOptions.value[0] ?? null, name: account?.name ?? '', bank_code: account?.bank_code ?? null, card_first6: account?.card_first6 ?? '', card_last4: account?.card_last4 ?? '' }); error.value = ''; dialog.value = 'account' }
+onMounted(async () => { await refreshSmsStatus().catch(() => {}); await run(async () => { await load(); await loadAccounts() }); loading.value = false })
+function openAccount(account = null) { fincimexBalanceEvent.value = null; editingAccount.value = account; cardPrefix.value = ''; Object.assign(accountForm, { house: account ? houseOptions.value.find(house => house.id === account.house_id) : houseOptions.value[0] ?? null, name: account?.name ?? '', bank_code: account?.bank_code ?? null, card_first6: account?.card_first6 ?? '', card_last4: account?.card_last4 ?? '' }); error.value = ''; dialog.value = 'account' }
+function openFincimexAccount(event) {
+  openAccount()
+  fincimexBalanceEvent.value = event
+  accountForm.house = houseOptions.value.find(house => house.id === event.house_id) ?? null
+  accountForm.name = 'Tarjeta Clásica'
+  accountForm.bank_code = 'FINCIMEX'
+}
 function identifyAccountBank(value) {
   cardPrefix.value = value
   if (/^\d{8}$/.test(value)) {
@@ -83,8 +99,15 @@ function identifyAccountBank(value) {
 }
 async function createAccount() { await run(async () => {
   if (!accountForm.house?.id) throw new Error('Selecciona una casa.')
+  const payload = { name: accountForm.name.trim(), card_first6: accountForm.card_first6, card_last4: accountForm.card_last4 }
+  if (fincimexBalanceEvent.value) {
+    await props.api(`/banking/sms/events/${fincimexBalanceEvent.value.id}/account`, { method: 'POST', body: JSON.stringify(payload) })
+    fincimexBalanceEvent.value = null
+    dialog.value = ''; await Promise.all([load(), loadAccounts()]); notice.value = 'Cuenta FINCIMEX configurada; el saldo SMS quedó asociado.'
+    return
+  }
   const base = `/houses/${accountForm.house.id}/bank-accounts`
-  await props.api(editingAccount.value ? `${base}/${editingAccount.value.id}` : base, { method: editingAccount.value ? 'PUT' : 'POST', body: JSON.stringify({ name: accountForm.name.trim(), bank_code: accountForm.bank_code, card_first6: accountForm.card_first6, card_last4: accountForm.card_last4 }) })
+  await props.api(editingAccount.value ? `${base}/${editingAccount.value.id}` : base, { method: editingAccount.value ? 'PUT' : 'POST', body: JSON.stringify({ ...payload, bank_code: accountForm.bank_code }) })
   dialog.value = ''; await loadAccounts(); notice.value = 'Cuenta configurada correctamente.'
 }) }
 
@@ -126,13 +149,20 @@ async function unlinkDevice() { await run(async () => {
 
 async function requestReceive() { await run(async () => { await requestBankingSmsReceivePermission(); await refreshSmsStatus() }) }
 function openHistory() { error.value = ''; Object.assign(historyForm, { from: '', to: '', limit: 200, onlyUnifiedBalances: false }); dialog.value = 'history' }
+function openDiscardHistory() { error.value = ''; dialog.value = 'discardHistory' }
+async function discardHistory() { await run(async () => {
+  const result = await discardPendingBankingSmsHistory()
+  dialog.value = ''
+  await refreshSmsStatus()
+  notice.value = `${result.removed ?? 0} eventos importados pendientes descartados.`
+}) }
 async function importHistory() { await run(async () => {
   const permission = await requestBankingSmsHistoryPermission()
   if (!permission.granted) { error.value = 'La importación del historial necesita su propio permiso de lectura de SMS.'; return }
   const result = await importBankingSmsHistory({ from: historyForm.from || null, to: historyForm.to || null, limit: historyForm.limit, onlyUnifiedBalances: historyForm.onlyUnifiedBalances })
   dialog.value = ''
-  notice.value = `Importación del historial solicitada: ${result.imported ?? 0} eventos en cola, ${result.skipped ?? 0} omitidos.`
   await load(); await refreshSmsStatus()
+  notice.value = `SMS reconocidos: ${result.imported ?? 0}. Pendientes en el dispositivo: ${smsStatus.value?.pendingCount ?? result.pendingCount ?? 0}. Con error: ${smsStatus.value?.failedCount ?? result.failedCount ?? 0}. Omitidos: ${result.skipped ?? 0}.`
 }) }
 async function toggleCapture(enabled) { await run(async () => {
   await setBankingSmsEnabled(enabled)
@@ -152,7 +182,7 @@ async function openConfirm(event) {
     const suggestedCategory = event.operation === 'mobile_plan_payment'
       ? catalog.value.find(item => item.kind === 'expense' && ['comunicaciones', 'comunicacion', 'telefonia'].includes(item.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()))?.name ?? null
       : null
-    Object.assign(confirmForm, { event, kind, category: suggestedCategory, description: '', occurredOn: event.operation_date || localDateFromIso(event.occurred_at) || '' })
+    Object.assign(confirmForm, { event, kind, category: suggestedCategory, description: '', occurredOn: event.operation_date || localDateFromIso(event.occurred_at) || localDateFromIso(event.sms_received_at) || '' })
     error.value = ''; dialog.value = 'confirm'
   })
 }
@@ -215,11 +245,13 @@ async function dismissEvent() { await run(async () => {
         El servidor rechazó la credencial de este dispositivo. Vuelve a vincular el dispositivo para reanudar la sincronización.
       </q-banner>
       <q-banner v-if="smsStatus.lastError" class="alert" role="alert" rounded>Último error de sincronización: {{ smsStatus.lastError }}</q-banner>
+      <q-banner v-if="smsStatus.latestFailureReason" class="alert" role="alert" rounded>Último SMS con error: {{ smsStatus.latestFailureReason }}</q-banner>
       <div class="status-grid">
         <div class="status-cell"><span>Permiso de SMS nuevos</span><strong>{{ permissionLabel(smsStatus.receivePermission) }}</strong></div>
         <div class="status-cell"><span>Permiso de historial</span><strong>{{ permissionLabel(smsStatus.historyPermission) }}</strong></div>
         <div class="status-cell"><span>Estado de captura</span><strong>{{ smsStatus.configured ? (smsStatus.enabled ? 'Activada' : 'Desactivada') : 'Sin configurar' }}</strong></div>
         <div class="status-cell"><span>Pendientes en el dispositivo</span><strong>{{ smsStatus.pendingCount ?? 0 }}</strong></div>
+        <div class="status-cell"><span>SMS con error</span><strong>{{ smsStatus.failedCount ?? 0 }}</strong></div>
         <div class="status-cell"><span>Última sincronización</span><strong>{{ smsStatus.lastSyncAt ? formatDateTime(smsStatus.lastSyncAt) : 'nunca' }}</strong></div>
       </div>
       <p class="hint note">Conceder un permiso no significa que se haya recibido un SMS válido. La sincronización puede retrasarse sin red, por Doze o por restricciones del fabricante.</p>
@@ -227,6 +259,7 @@ async function dismissEvent() { await run(async () => {
         <q-btn v-if="smsStatus.configured && smsStatus.receivePermission !== 'granted'" unelevated no-caps color="primary" icon="sms" label="Permitir SMS nuevos" :disable="busy" @click="requestReceive" />
         <q-toggle v-if="smsStatus.configured" label="Leer mensajes nuevos" :model-value="!!smsStatus.enabled" :disable="busy || smsStatus.receivePermission !== 'granted'" @update:model-value="toggleCapture" />
         <q-btn v-if="smsStatus.configured" outline no-caps color="primary" icon="history" label="Importar historial…" :disable="busy" @click="openHistory" />
+        <q-btn v-if="smsStatus.configured && smsStatus.pendingCount" flat no-caps color="negative" icon="delete_sweep" label="Descartar importación pendiente" :disable="busy" @click="openDiscardHistory" />
         <q-btn v-if="smsStatus.configured" outline no-caps color="primary" icon="sync" label="Sincronizar ahora" :disable="busy" @click="syncNow" />
       </div>
     </div>
@@ -282,6 +315,9 @@ async function dismissEvent() { await run(async () => {
           <q-btn unelevated no-caps color="primary" icon="check" label="Revisar y confirmar" :disable="busy" :aria-label="`Confirmar ${operationLabel(event.operation)}`" @click="openConfirm(event)" />
           <q-btn flat no-caps color="negative" icon="close" label="Descartar" :disable="busy" :aria-label="`Descartar ${operationLabel(event.operation)}`" @click="openDismiss(event)" />
         </div>
+        <div v-else-if="event.bank_code === 'FINCIMEX' && event.operation === 'balance_snapshot' && !event.card_last4 && accounts.filter(account => account.house_id === event.house_id && account.bank_code === 'FINCIMEX').length !== 1" class="event-actions">
+          <q-btn outline no-caps color="primary" icon="credit_card" label="Configurar cuenta" :disable="busy" @click="openFincimexAccount(event)" />
+        </div>
       </div>
       </template>
     </div>
@@ -293,15 +329,17 @@ async function dismissEvent() { await run(async () => {
             <h2 v-if="dialog === 'link'">Vincular dispositivo</h2>
             <h2 v-else-if="dialog === 'unlink'">Desconectar dispositivo</h2>
             <h2 v-else-if="dialog === 'history'">Importar historial de SMS</h2>
+            <h2 v-else-if="dialog === 'discardHistory'">Descartar importación pendiente</h2>
             <h2 v-else-if="dialog === 'confirm'">Confirmar operación</h2>
             <h2 v-else-if="dialog === 'dismiss'">Descartar operación</h2>
             <h2 v-else-if="dialog === 'account'">{{ editingAccount ? 'Editar cuenta' : 'Configurar cuenta' }}</h2>
             <p v-if="dialog === 'link'">El teléfono queda autorizado a enviar eventos de la casa elegida. El token se guarda cifrado en el dispositivo.</p>
             <p v-else-if="dialog === 'unlink'">Se revocará la credencial del dispositivo y se detendrá la sincronización. Los eventos ya recibidos se conservan para auditoría.</p>
-            <p v-else-if="dialog === 'history'">Se leerán solo mensajes de PAGOxMOVIL en el rango elegido, en el dispositivo, y se enviarán como eventos pendientes de revisión.</p>
+            <p v-else-if="dialog === 'history'">Se leerán mensajes reconocidos de PAGOxMOVIL y FINCIMEX en el rango elegido, en el dispositivo. Las operaciones financieras quedarán pendientes de revisión.</p>
+            <p v-else-if="dialog === 'discardHistory'">Se quitarán solo los eventos importados del historial que siguen pendientes en este teléfono. Los SMS originales permanecen en Mensajes.</p>
             <p v-else-if="dialog === 'confirm'">Revisa los datos y elige categoría y fecha antes de registrar el movimiento.</p>
             <p v-else-if="dialog === 'dismiss'">El evento se marca como descartado y no se registra ningún movimiento.</p>
-            <p v-else-if="dialog === 'account'">Indica un nombre y los primeros seis y últimos cuatro dígitos de la tarjeta.</p>
+            <p v-else-if="dialog === 'account'">Indica un nombre y los primeros seis y últimos cuatro dígitos de la tarjeta. El número completo no se guarda.</p>
           </div>
           <q-btn flat round dense icon="close" aria-label="Cerrar" :disable="busy" @click="dialog = ''" />
         </q-card-section>
@@ -310,7 +348,8 @@ async function dismissEvent() { await run(async () => {
           <q-form v-if="dialog === 'account'" class="editor-form" @submit="createAccount">
             <q-select v-model="accountForm.house" outlined :options="houseOptions" label="Casa" :disable="!!editingAccount" :rules="[v => !!v || 'Selecciona una casa']" />
             <q-input v-model="accountForm.name" outlined label="Nombre de la cuenta" maxlength="100" :rules="[v => !!v?.trim() || 'Indica un nombre']" />
-            <q-input :model-value="cardPrefix" @update:model-value="identifyAccountBank" outlined label="Primeros ocho dígitos para identificar el banco" inputmode="numeric" maxlength="8" :hint="cardPrefix?.length === 8 && !identifyCubanBank(cardPrefix) ? 'Código no reconocido; selecciona el banco manualmente.' : 'Opcional. Si el código es reconocido, se selecciona el banco. Solo se guardan los primeros seis.'" />
+            <q-input v-if="accountForm.bank_code !== 'FINCIMEX'" :model-value="cardPrefix" @update:model-value="identifyAccountBank" outlined label="Primeros ocho dígitos para identificar el banco" inputmode="numeric" maxlength="8" :hint="cardPrefix?.length === 8 && !identifyCubanBank(cardPrefix) ? 'Código no reconocido; selecciona el banco manualmente.' : 'Opcional. Si el código es reconocido, se selecciona el banco. Solo se guardan los primeros seis.'" />
+            <q-banner v-else rounded class="info">El SMS de FINCIMEX no incluye el número de tarjeta. Configura los primeros seis y últimos cuatro dígitos para asociar este saldo.</q-banner>
             <q-select v-model="accountForm.bank_code" outlined emit-value map-options :options="[{label: 'Banco Metropolitano', value: 'BANMET'}, {label: 'BANDEC', value: 'BANDEC'}, {label: 'BPA', value: 'BPA'}, {label: 'FINCIMEX', value: 'FINCIMEX'}]" label="Banco" :rules="[v => !!v || 'Selecciona un banco']" />
             <q-input v-model="accountForm.card_first6" outlined label="Primeros seis dígitos" inputmode="numeric" maxlength="6" :rules="[v => /^\d{6}$/.test(v) || 'Indica seis dígitos']" />
             <q-input v-model="accountForm.card_last4" outlined label="Últimos cuatro dígitos" inputmode="numeric" maxlength="4" :rules="[v => /^\d{4}$/.test(v) || 'Indica cuatro dígitos']" />
@@ -332,6 +371,9 @@ async function dismissEvent() { await run(async () => {
             <q-input v-model="historyForm.to" outlined label="Hasta (opcional)" type="date" />
             <q-input v-model.number="historyForm.limit" outlined label="Máximo de mensajes" type="number" min="1" max="500" hint="Entre 1 y 500" />
             <q-btn type="submit" unelevated no-caps color="primary" label="Importar" :loading="busy" />
+          </q-form>
+          <q-form v-else-if="dialog === 'discardHistory'" class="editor-form" @submit="discardHistory">
+            <q-btn type="submit" unelevated no-caps color="negative" label="Descartar eventos importados" :loading="busy" />
           </q-form>
           <q-form v-else-if="dialog === 'confirm'" class="editor-form" @submit="confirmEvent">
             <q-banner v-if="confirmForm.event?.operation === 'refund'" rounded class="info">Revisa el movimiento anterior antes de registrar esta devolución para evitar duplicados.</q-banner>

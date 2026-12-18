@@ -38,6 +38,11 @@ export async function importBankingSmsHistory(range) {
   return BankingSms.importHistory(range)
 }
 
+export async function discardPendingBankingSmsHistory() {
+  if (!isBankingSmsAvailable()) return { available: false, removed: 0 }
+  return BankingSms.discardPendingHistory()
+}
+
 export async function syncBankingSmsNow() {
   if (!isBankingSmsAvailable()) return { available: false }
   return BankingSms.syncNow()

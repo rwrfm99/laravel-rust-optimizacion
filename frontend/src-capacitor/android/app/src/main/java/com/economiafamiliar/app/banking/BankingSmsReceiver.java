@@ -66,8 +66,9 @@ public class BankingSmsReceiver extends BroadcastReceiver {
         if (events.isEmpty()) {
             return;
         }
-        for (BankingSmsParser.ParsedEvent event : events) {
-            String eventUuid = java.util.UUID.randomUUID().toString();
+        for (int index = 0; index < events.size(); index++) {
+            BankingSmsParser.ParsedEvent event = events.get(index);
+            String eventUuid = BankingSmsIdentity.eventId(sender, body.toString(), messages[0].getTimestampMillis(), index);
             String payload = BankingSmsEventJson.build(event, "android_sms", messages[0].getTimestampMillis(), eventUuid);
             storage.enqueue(eventUuid, payload);
         }

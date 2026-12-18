@@ -22,7 +22,6 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.Locale;
-import java.util.UUID;
 
 /**
  * Plugin local de sincronización bancaria PAGOxMOVIL. Expone estado y
@@ -51,6 +50,7 @@ public class BankingSmsPlugin extends Plugin {
         data.put("needsReauth", config != null && config.needsReauth);
         data.put("pendingCount", storage.pendingCount());
         data.put("failedCount", storage.failedCount());
+        data.put("latestFailureReason", storage.latestFailureReason());
         data.put("lastSyncAt", config != null && config.lastSyncAt > 0 ? config.lastSyncAt : JSONObject.NULL);
         data.put("lastError", config == null || config.lastError == null ? JSONObject.NULL : config.lastError);
         data.put("receivePermission", getPermissionState(RECEIVE_ALIAS).toString());
@@ -174,10 +174,9 @@ public class BankingSmsPlugin extends Plugin {
                     skipped++;
                     continue;
                 }
-                for (BankingSmsParser.ParsedEvent event : events) {
-                    String eventUuid = UUID.randomUUID().toString();
-                    storage.enqueue(eventUuid, BankingSmsEventJson.build(event, "android_sms_history", cursor.getLong(3), eventUuid));
-                    imported++;
+                for (int index = 0; index < events.size(); index++) {
+                    String eventUuid = BankingSmsIdentity.eventId(cursor.getString(1), cursor.getString(2), cursor.getLong(3), index);
+                    if (storage.enqueue(eventUuid, BankingSmsEventJson.build(events.get(index), "android_sms_history", cursor.getLong(3), eventUuid))) imported++;
                 }
             }
         } finally {
@@ -187,6 +186,8 @@ public class BankingSmsPlugin extends Plugin {
         JSObject data = new JSObject();
         data.put("imported", imported);
         data.put("skipped", skipped);
+        data.put("pendingCount", storage.pendingCount());
+        data.put("failedCount", storage.failedCount());
         call.resolve(data);
     }
 
@@ -208,6 +209,17 @@ public class BankingSmsPlugin extends Plugin {
         storage().clearAll();
         JSObject data = new JSObject();
         data.put("ok", true);
+        call.resolve(data);
+    }
+
+    @PluginMethod
+    public void discardPendingHistory(PluginCall call) {
+        WorkManager.getInstance(getContext().getApplicationContext()).cancelUniqueWork(BankingSmsWorker.UNIQUE_NAME);
+        BankingSmsStorage storage = storage();
+        int removed = storage.discardPendingHistory();
+        if (storage.pendingCount() > 0) BankingSmsWorker.schedule(getContext());
+        JSObject data = new JSObject();
+        data.put("removed", removed);
         call.resolve(data);
     }
 
