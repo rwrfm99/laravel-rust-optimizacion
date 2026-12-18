@@ -6,11 +6,12 @@ import HouseAccess from './HouseAccess.vue'
 import Banking from './Banking.vue'
 import logo from './sp-system-logo.png'
 import { useQuasar } from 'quasar'
+import { Capacitor } from '@capacitor/core'
 import { disconnectBankingSms, isBankingSmsAvailable } from './services/banking-sms.js'
 
-// URL base del API para la app nativa (se configura en compilación con
-// VITE_API_BASE_URL). Sin valor, la SPA web conserva las rutas relativas.
-const API_BASE = import.meta.env.VITE_API_BASE_URL || ''
+// La web usa el mismo origen para compartir las cookies de sesión y CSRF.
+// La URL absoluta se reserva para la app nativa, que no comparte el origen web.
+const API_BASE = Capacitor.isNativePlatform() ? (import.meta.env.VITE_API_BASE_URL || '') : ''
 
 const user = ref(null), page = ref('inicio'), loading = ref(true), busy = ref(false)
 const dialog = ref(''), error = ref(''), notice = ref(''), users = ref([]), roles = ref([])
