@@ -1,10 +1,10 @@
 {
   "appId": "com.economiafamiliar.app",
-  "appName": "Economí Familiar",
+  "appName": "Economia Familiar",
   "webDir": "dist",
   "server": {
     "androidScheme": "http",
-    "hostname": "192.168.8.19"
+    "hostname": "10.11.9.242"
   },
   "android": {
     "path": "src-capacitor/android"
