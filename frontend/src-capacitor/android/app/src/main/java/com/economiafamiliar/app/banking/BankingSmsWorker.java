@@ -30,12 +30,11 @@ import java.util.concurrent.TimeUnit;
  * 401/403: la credencial ya no es válida; se detiene la sincronización hasta
  * volver a vincular el dispositivo.
  * 422: el evento se conserva como error revisable, sin reintentos.
- * 429/5xx/red: reintento con backoff exponencial y tope de intentos.
+ * 429/5xx/red: reintento con backoff exponencial sin descartar el evento.
  */
 public class BankingSmsWorker extends Worker {
 
     public static final String UNIQUE_NAME = "banking-sms-sync";
-    private static final int MAX_ATTEMPTS = 10;
     private static final int BATCH_SIZE = 50;
 
     public static void schedule(Context context) {
@@ -65,8 +64,10 @@ public class BankingSmsWorker extends Worker {
         List<BankingSmsStorage.PendingEvent> pending = storage.pendingEvents(BATCH_SIZE);
         if (pending.isEmpty()) {
             storage.setLastSync(System.currentTimeMillis());
+            storage.setLastError(null);
             return Result.success();
         }
+        while (!pending.isEmpty()) {
         for (BankingSmsStorage.PendingEvent event : pending) {
             try {
                 int code = post(config, event.payload);
@@ -78,24 +79,26 @@ public class BankingSmsWorker extends Worker {
                     return Result.success();
                 } else if (code == 422) {
                     storage.markEventError(event.id, "El servidor rechazó el evento (422).");
+                } else if (code == 429) {
+                    storage.setLastError("El servidor ha limitado temporalmente los envíos; se reintentará.");
+                    return Result.retry();
                 } else {
-                    return retry(storage, event);
+                    return retry(storage, event, "El servidor respondió con el código " + code + "; se reintentará.");
                 }
             } catch (IOException | RuntimeException error) {
-                return retry(storage, event);
+                return retry(storage, event, "No se pudo conectar con el servidor; se reintentará.");
             }
         }
+        pending = storage.pendingEvents(BATCH_SIZE);
+        }
         storage.setLastSync(System.currentTimeMillis());
+        storage.setLastError(null);
         return Result.success();
     }
 
-    private Result retry(BankingSmsStorage storage, BankingSmsStorage.PendingEvent event) {
-        int attempts = storage.incrementAttempts(event.id);
-        if (attempts >= MAX_ATTEMPTS) {
-            storage.markEventError(event.id, "Demasiados reintentos de envío.");
-            return Result.success();
-        }
-        storage.setLastError("Sin conexión estable con el servidor; se reintentará.");
+    private Result retry(BankingSmsStorage storage, BankingSmsStorage.PendingEvent event, String message) {
+        storage.incrementAttempts(event.id);
+        storage.setLastError(message);
         return Result.retry();
     }
 
@@ -118,8 +121,7 @@ public class BankingSmsWorker extends Worker {
                 output.close();
             }
             int code = connection.getResponseCode();
-            drain(connection.getErrorStream());
-            drain(connection.getInputStream());
+            drain(code >= 400 ? connection.getErrorStream() : connection.getInputStream());
             return code;
         } finally {
             connection.disconnect();
