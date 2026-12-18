@@ -327,3 +327,4 @@ aprobación, mantenga la variante sin SMS con importación manual.
 - En modo recursos empaquetados con backend HTTP en LAN, las cookies de sesión
   del WebView no cruzan de origen: use el modo desarrollo (servidor same-origin)
   o backend HTTPS mismo origen/CORS explícito con credenciales.
+nomia-familiar-android.apk
