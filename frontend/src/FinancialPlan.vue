@@ -171,8 +171,12 @@ onMounted(() => { void load(); void loadDebts(); void loadFinancings() })
 </script>
 
 <template>
-  <section class="plan" aria-labelledby="plan-title">
-    <div class="plan-heading" :class="{ 'summary-heading': true }"><h2 v-if="section === 'inicio'" id="plan-title">Resumen</h2><h2 v-if="section !== 'inicio'" id="plan-title">Presupuestos</h2><div class="plan-actions"><q-input v-model="month" outlined dense type="month" aria-label="Mes del plan" /><q-btn v-if="section === 'presupuestos'" unelevated no-caps color="primary" icon="add" label="Añadir concepto" :disable="loading || busy || !validMonth" @click="openNew()" /></div></div>
+  <section class="plan" aria-labelledby="finance-page-title">
+    <div class="plan-actions">
+      <q-input v-model="month" outlined dense type="month" aria-label="Mes del plan" />
+      <q-btn v-if="section === 'presupuestos'" unelevated no-caps color="primary" icon="add"
+        label="Añadir concepto" :disable="loading || busy || !validMonth" @click="openNew()" />
+    </div>
     <slot v-if="validMonth && section === 'presupuestos'" :lines="loading || financingLoading || (error && !dialog) || financingError ? null : [...monthLines, ...financingLines]" />
     <q-banner v-if="error && !dialog" class="plan-error" role="alert" rounded>{{ error }} <q-btn flat no-caps label="Reintentar" @click="load" /></q-banner><q-banner v-if="notice" class="plan-notice" role="status" rounded>{{ notice }}</q-banner>
     <q-banner v-if="debtError" class="plan-error" role="alert">{{ debtError }} <q-btn flat no-caps label="Reintentar" @click="loadDebts" /></q-banner>

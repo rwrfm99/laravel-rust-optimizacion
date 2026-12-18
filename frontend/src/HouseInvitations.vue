@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
+import ModuleHelp from './ModuleHelp.vue'
 
 const props = defineProps({ api: { type: Function, required: true } })
 const emit = defineEmits(['accepted'])
@@ -40,7 +41,17 @@ onMounted(async () => {
 
 <template>
   <section class="invitations-page">
-    <div class="page-title"><div class="title-icon"><q-icon name="mail" size="24px" /></div><div><div class="eyebrow">CASAS COMPARTIDAS</div><h1>Invitaciones</h1><p>Revisa las casas a las que te han invitado.</p></div></div>
+    <div class="page-title">
+      <div class="title-icon"><q-icon name="mail" size="24px" /></div>
+      <div>
+        <div class="eyebrow">CASAS COMPARTIDAS</div>
+        <div class="module-title-row">
+          <h1>Invitaciones</h1>
+          <ModuleHelp module="invitaciones" />
+        </div>
+        <p>Revisa las casas a las que te han invitado.</p>
+      </div>
+    </div>
     <q-banner v-if="error" class="invite-error" role="alert" rounded>{{ error }}</q-banner>
     <q-banner v-if="notice" class="invite-success" role="status" rounded>{{ notice }}</q-banner>
     <div v-if="loading" class="empty" role="status">Cargando invitaciones…</div>

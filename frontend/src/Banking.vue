@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import ModuleHelp from './ModuleHelp.vue'
 import {
   bankingSmsApiBaseUrl,
   configureBankingSms,
@@ -16,8 +17,10 @@ import {
 import { formatDateTime, localDateFromIso, money, operationLabel, sourceLabel, statusInfo } from './bankingFormat.js'
 import { identifyCubanBank } from './bankIdentification.js'
 
-const props = defineProps({ api: { type: Function, required: true } })
+const props = defineProps({ api: { type: Function, required: true }, selectedHouseId: { type: [String, Number], default: null } })
+const selectedHouseId = computed(() => props.selectedHouseId)
 const native = isBankingSmsAvailable()
+const androidAppDownload = `${import.meta.env.BASE_URL}economia-familiar-android.apk`
 
 const loading = ref(true), busy = ref(false), error = ref(''), notice = ref('')
 const devices = ref([]), events = ref([]), balances = ref([]), houses = ref([]), catalog = ref([])
@@ -35,22 +38,28 @@ const fincimexBalanceEvent = ref(null)
 const accountForm = reactive({ house: null, name: '', bank_code: 'BANMET', card_first6: '', card_last4: '' })
 const cardPrefix = ref('')
 const bankFilter = ref(null), operationFilter = ref(null), accountFilter = ref(null)
-const bankOptions = computed(() => [...new Set(events.value.map(event => event.bank_code))].sort())
-const operationOptions = computed(() => [...new Set(events.value.map(event => event.operation))].map(value => ({ label: operationLabel(value), value })))
-const accountOptions = computed(() => accounts.value.map(a => ({ label: `${a.name} · ${a.house_name} · ${a.card_first6}••••${a.card_last4}`, value: a.id })))
-const filteredEvents = computed(() => events.value.filter(event => {
-  const account = accounts.value.find(a => a.id === accountFilter.value)
+const visibleDevices = computed(() => devices.value.filter(device => Number(device.house_id) === Number(selectedHouseId.value)))
+const visibleEvents = computed(() => events.value.filter(event => Number(event.house_id) === Number(selectedHouseId.value)))
+const visibleBalances = computed(() => balances.value.filter(balance => Number(balance.house_id) === Number(selectedHouseId.value)))
+const visibleAccounts = computed(() => accounts.value.filter(account => Number(account.house_id) === Number(selectedHouseId.value)))
+const configuredDevice = computed(() => devices.value.find(device => Number(device.id) === Number(smsStatus.value.deviceId)) ?? null)
+const showSmsControls = computed(() => native && (!smsStatus.value.deviceId || Number(configuredDevice.value?.house_id) === Number(selectedHouseId.value)))
+const bankOptions = computed(() => [...new Set(visibleEvents.value.map(event => event.bank_code))].sort())
+const operationOptions = computed(() => [...new Set(visibleEvents.value.map(event => event.operation))].map(value => ({ label: operationLabel(value), value })))
+const accountOptions = computed(() => visibleAccounts.value.map(a => ({ label: `${a.name} · ${a.card_first6}••••${a.card_last4}`, value: a.id })))
+const filteredEvents = computed(() => visibleEvents.value.filter(event => {
+  const account = visibleAccounts.value.find(a => a.id === accountFilter.value)
   const unnumberedFincimexMatches = account && event.bank_code === 'FINCIMEX' && !event.card_first6 && !event.card_last4
-    && accounts.value.filter(a => a.house_id === event.house_id && a.bank_code === 'FINCIMEX').length === 1
+    && visibleAccounts.value.filter(a => Number(a.house_id) === Number(event.house_id) && a.bank_code === 'FINCIMEX').length === 1
     && account.house_id === event.house_id && account.bank_code === 'FINCIMEX'
   const matchesAccount = !accountFilter.value || (account && event.house_id === account.house_id && event.bank_code === account.bank_code && event.card_first6 && event.card_first6 === account.card_first6 && event.card_last4 === account.card_last4) || unnumberedFincimexMatches
   return matchesAccount && (!bankFilter.value || event.bank_code === bankFilter.value) && (!operationFilter.value || event.operation === operationFilter.value)
 }))
 const bankName = code => ({ BANMET: 'Banco Metropolitano', BANDEC: 'BANDEC', BPA: 'BPA', FINCIMEX: 'FINCIMEX', UNKNOWN: 'Banco no identificado' }[code] || code)
 const accountBalances = account => {
-  const ambiguous = accounts.value.filter(other => other.house_id === account.house_id && other.bank_code === account.bank_code && other.card_last4 === account.card_last4).length !== 1
-  const uniqueFincimex = account.bank_code === 'FINCIMEX' && accounts.value.filter(other => other.house_id === account.house_id && other.bank_code === 'FINCIMEX').length === 1
-  const matches = balances.value.filter(b => b.house_id === account.house_id && b.bank_code === account.bank_code && (
+  const ambiguous = visibleAccounts.value.filter(other => other.house_id === account.house_id && other.bank_code === account.bank_code && other.card_last4 === account.card_last4).length !== 1
+  const uniqueFincimex = account.bank_code === 'FINCIMEX' && visibleAccounts.value.filter(other => other.house_id === account.house_id && other.bank_code === 'FINCIMEX').length === 1
+  const matches = visibleBalances.value.filter(b => b.house_id === account.house_id && b.bank_code === account.bank_code && (
     (b.card_last4 === account.card_last4 && (b.card_first6 ? b.card_first6 === account.card_first6 : !ambiguous))
     || (uniqueFincimex && !b.card_first6 && !b.card_last4)
   ))
@@ -62,7 +71,7 @@ const accountBalances = account => {
   return { ambiguous: ambiguous && !latest.size, values: [...latest.values()] }
 }
 
-const pendingCount = computed(() => events.value.filter(event => event.status === 'pending_review').length)
+const pendingCount = computed(() => visibleEvents.value.filter(event => event.status === 'pending_review').length)
 const confirmCategories = computed(() => catalog.value.filter(item => item.kind === confirmForm.kind))
 const confirmCategory = computed(() => confirmCategories.value.find(item => item.key === confirmForm.categoryKey) ?? null)
 const confirmElements = computed(() => confirmCategory.value?.elements ?? [])
@@ -82,6 +91,7 @@ const paymentTargetOptions = computed(() => (paymentTargets.value[confirmForm.pa
     return { ...item, label: `${label} · Pendiente ${money(item.remaining_cents, item.currency)}` }
   }))
 const houseOptions = computed(() => houses.value.map(house => ({ label: house.name, id: house.id })))
+watch(selectedHouseId, () => { accountFilter.value = null; bankFilter.value = null; operationFilter.value = null })
 
 function changeConfirmCategory(key) {
   if (key === confirmForm.categoryKey) return
@@ -118,7 +128,7 @@ async function loadAccounts() {
   accounts.value = results.flatMap((result, index) => result.accounts.map(account => ({ ...account, house_name: houses.value[index].name, house_id: houses.value[index].id })))
 }
 onMounted(async () => { await refreshSmsStatus().catch(() => {}); await run(async () => { await load(); await loadAccounts() }); loading.value = false })
-function openAccount(account = null) { fincimexBalanceEvent.value = null; editingAccount.value = account; cardPrefix.value = ''; Object.assign(accountForm, { house: account ? houseOptions.value.find(house => house.id === account.house_id) : houseOptions.value[0] ?? null, name: account?.name ?? '', bank_code: account?.bank_code ?? null, card_first6: account?.card_first6 ?? '', card_last4: account?.card_last4 ?? '' }); error.value = ''; dialog.value = 'account' }
+function openAccount(account = null) { fincimexBalanceEvent.value = null; editingAccount.value = account; cardPrefix.value = ''; Object.assign(accountForm, { house: account ? houseOptions.value.find(house => Number(house.id) === Number(account.house_id)) : houseOptions.value.find(house => Number(house.id) === Number(selectedHouseId.value)) ?? null, name: account?.name ?? '', bank_code: account?.bank_code ?? null, card_first6: account?.card_first6 ?? '', card_last4: account?.card_last4 ?? '' }); error.value = ''; dialog.value = 'account' }
 function openFincimexAccount(event) {
   openAccount()
   fincimexBalanceEvent.value = event
@@ -158,7 +168,7 @@ const permissionLabel = value => ({ granted: 'Concedido', denied: 'Denegado', li
 async function openLink() {
   await run(async () => {
     if (!houses.value.length) houses.value = (await props.api('/houses')).houses
-    if (!linkForm.house) linkForm.house = houseOptions.value[0] ?? null
+    if (!linkForm.house || Number(linkForm.house.id) !== Number(selectedHouseId.value)) linkForm.house = houseOptions.value.find(house => Number(house.id) === Number(selectedHouseId.value)) ?? null
     error.value = ''; dialog.value = 'link'
   })
 }
@@ -214,6 +224,7 @@ async function syncNow() { await run(async () => {
 
 async function openConfirm(event) {
   await run(async () => {
+    if (Number(event.house_id) !== Number(selectedHouseId.value)) throw new Error('La operación no pertenece a la casa seleccionada.')
     if (!catalog.value.length) catalog.value = (await props.api('/catalog')).categories
     const [loans, debts, financings] = await Promise.all([
       props.api(`/houses/${event.house_id}/loans`),
@@ -224,11 +235,12 @@ async function openConfirm(event) {
     const suggestedCategory = event.operation === 'mobile_plan_payment'
       ? catalog.value.find(item => item.kind === 'expense' && ['comunicaciones', 'comunicacion', 'telefonia'].includes(item.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()))?.key ?? null
       : null
-    const houseCurrency = houses.value.find(house => house.id === event.house_id)?.currency
+    const eventHouseId = Number(event.house_id)
+    const houseCurrency = houses.value.find(house => Number(house.id) === eventHouseId)?.currency
     paymentTargets.value = {
-      loan: loans.loans.filter(item => item.currency === houseCurrency),
-      debt: debts.debts.filter(item => item.currency === houseCurrency),
-      financing: financings.financings.filter(item => item.currency === houseCurrency)
+      loan: loans.loans.filter(item => Number(item.house_id) === eventHouseId && item.currency === houseCurrency),
+      debt: debts.debts.filter(item => Number(item.house_id) === eventHouseId && item.currency === houseCurrency),
+      financing: financings.financings.filter(item => Number(item.house_id) === eventHouseId && item.currency === houseCurrency)
     }
     Object.assign(confirmForm, { event, kind, normalKind: kind, paymentType: 'transaction', paymentTargetId: null, categoryKey: suggestedCategory, elementKey: null, description: '', occurredOn: event.operation_date || localDateFromIso(event.occurred_at) || localDateFromIso(event.sms_received_at) || '' })
     error.value = ''; dialog.value = 'confirm'
@@ -265,14 +277,20 @@ async function dismissEvent() { await run(async () => {
 <template>
   <section class="banking">
     <div class="heading">
-      <div><h1>Sincronización PAGOxMOVIL</h1>
-      <p>Recibe operaciones bancarias desde SMS autorizados de PAGOxMOVIL y revísalas antes de registrarlas como movimientos.</p></div>
+      <div>
+        <div class="module-title-row">
+          <h1>Sincronización PAGOxMOVIL</h1>
+          <ModuleHelp module="bancos" />
+        </div>
+        <p>Recibe operaciones bancarias desde SMS autorizados de PAGOxMOVIL y revísalas antes de registrarlas como movimientos.</p>
+      </div>
     </div>
     <q-banner v-if="error && !dialog" class="alert" role="alert" rounded>{{ error }}<q-btn flat no-caps label="Reintentar" @click="run(load)" /></q-banner>
     <q-banner v-if="notice" class="success" role="status" rounded>{{ notice }}</q-banner>
     <q-banner v-if="!native" class="info" rounded>
       <template #avatar><q-icon name="phone_android" /></template>
-      La lectura de SMS y la sincronización automática solo están disponibles en la aplicación Android. Desde el navegador puedes revisar las operaciones recibidas, ver el último saldo informado y registrar movimientos manualmente en <strong>Movimientos</strong>. Vincula tu dispositivo desde la aplicación Android.
+      La lectura de SMS y la sincronización automática solo están disponibles en la aplicación Android. Descárgala e instálala en tu teléfono para vincularlo y usar este módulo.
+      <template #action><q-btn tag="a" :href="androidAppDownload" download="economia-familiar-android.apk" unelevated no-caps color="primary" icon="download" label="Descargar aplicación Android" /></template>
     </q-banner>
 
     <div class="panel">
@@ -281,9 +299,9 @@ async function dismissEvent() { await run(async () => {
         <q-btn v-if="native" unelevated no-caps color="primary" icon="add" label="Vincular dispositivo" :disable="busy" @click="openLink" />
       </div>
       <div v-if="loading" class="empty" role="status">Cargando…</div>
-      <div v-else-if="!devices.length" class="empty">Aún no hay dispositivos vinculados.</div>
+      <div v-else-if="!visibleDevices.length" class="empty">No hay dispositivos vinculados a esta casa.</div>
       <template v-else>
-        <div v-for="device in devices" :key="device.id" class="device-row">
+        <div v-for="device in visibleDevices" :key="device.id" class="device-row">
           <div class="device-main">
             <strong>{{ device.name }}</strong>
             <small>{{ device.house_name }} · {{ device.pending_events }} pendiente(s) · Último envío: {{ device.last_seen_at ? formatDateTime(device.last_seen_at) : 'nunca' }}</small>
@@ -295,7 +313,7 @@ async function dismissEvent() { await run(async () => {
       <p class="hint note">Los dispositivos caducan a los 90 días; vuelve a vincularlos cuando expirezcan.</p>
     </div>
 
-    <div v-if="native" class="panel">
+    <div v-if="showSmsControls" class="panel">
       <div class="panel-heading">
         <div><h2>Lectura de SMS en este teléfono</h2>
         <p>La lectura ocurre solo en el dispositivo, con tu consentimiento explícito. Solo se procesan mensajes financieros reconocidos de PAGOxMOVIL; nunca se guardan ni transmiten el texto completo, códigos, claves ni mensajes de otros remitentes.</p></div>
@@ -326,8 +344,8 @@ async function dismissEvent() { await run(async () => {
 
     <div class="panel">
       <div class="panel-heading"><div><h2>Saldos de cuentas</h2><p>Solo ves las cuentas de tu usuario. El último saldo informado por SMS no es un saldo bancario en tiempo real.</p></div><q-btn outline no-caps color="primary" icon="add" label="Configurar cuenta" :disable="busy" @click="openAccount()" /></div>
-      <div v-if="accounts.length" class="balance-grid">
-        <article v-for="account in accounts" :key="account.id" class="balance-card">
+      <div v-if="visibleAccounts.length" class="balance-grid">
+        <article v-for="account in visibleAccounts" :key="account.id" class="balance-card">
           <div class="balance-card-heading"><q-icon name="account_balance" size="22px" /><strong>{{ account.name }} · {{ bankName(account.bank_code) }}</strong></div>
           <span>{{ account.house_name }} · {{ account.card_first6 }}••••{{ account.card_last4 }}</span>
           <q-btn flat dense no-caps color="primary" icon="edit" label="Editar cuenta" :disable="busy" @click="openAccount(account)" />
@@ -340,16 +358,16 @@ async function dismissEvent() { await run(async () => {
     </div>
 
     <div class="panel">
-      <div class="panel-heading"><div><h2>Operaciones recibidas</h2><p>Ninguna operación se registra automáticamente: revisa y confirma cada evento. Al confirmarlo, se aplica a la casa indicada en el dispositivo que lo recibió.</p></div>
+      <div class="panel-heading"><div><h2>Operaciones recibidas</h2><p>Solo se muestran las operaciones de {{ houseOptions.find(house => Number(house.id) === Number(selectedHouseId))?.label || 'esta casa' }}. Cada operación se registra en la casa vinculada al dispositivo que la recibió.</p></div>
       <q-badge v-if="pendingCount" color="warning">{{ pendingCount }} por revisar</q-badge></div>
-      <div class="event-filters" v-if="events.length">
+      <div class="event-filters" v-if="visibleEvents.length">
         <q-select v-model="accountFilter" outlined dense clearable emit-value map-options :options="accountOptions" label="Cuenta" />
         <q-select v-model="bankFilter" outlined dense clearable :options="bankOptions" label="Banco" />
         <q-select v-model="operationFilter" outlined dense clearable emit-value map-options :options="operationOptions" label="Tipo de operación" />
       </div>
       <p v-if="accountFilter" class="hint">Se muestran solo SMS que identifican la cuenta con los primeros seis y últimos cuatro dígitos. Los demás quedan sin asignar.</p>
       <div v-if="loading" class="empty" role="status">Cargando…</div>
-      <div v-else-if="!events.length" class="empty">Aún no hay eventos de SMS.</div>
+      <div v-else-if="!visibleEvents.length" class="empty">Aún no hay eventos de SMS para esta casa.</div>
       <div v-else-if="!filteredEvents.length" class="empty">No hay operaciones para los filtros seleccionados.</div>
       <template v-else>
       <div v-for="event in filteredEvents" :key="event.id" class="event-row">
@@ -375,7 +393,7 @@ async function dismissEvent() { await run(async () => {
           <q-btn unelevated no-caps color="primary" icon="check" label="Revisar y confirmar" :disable="busy" :aria-label="`Confirmar ${operationLabel(event.operation)}`" @click="openConfirm(event)" />
           <q-btn flat no-caps color="negative" icon="close" label="Descartar" :disable="busy" :aria-label="`Descartar ${operationLabel(event.operation)}`" @click="openDismiss(event)" />
         </div>
-        <div v-else-if="event.bank_code === 'FINCIMEX' && event.operation === 'balance_snapshot' && !event.card_last4 && accounts.filter(account => account.house_id === event.house_id && account.bank_code === 'FINCIMEX').length !== 1" class="event-actions">
+      <div v-else-if="event.bank_code === 'FINCIMEX' && event.operation === 'balance_snapshot' && !event.card_last4 && visibleAccounts.filter(account => Number(account.house_id) === Number(event.house_id) && account.bank_code === 'FINCIMEX').length !== 1" class="event-actions">
           <q-btn outline no-caps color="primary" icon="credit_card" label="Configurar cuenta" :disable="busy" @click="openFincimexAccount(event)" />
         </div>
       </div>
@@ -403,10 +421,13 @@ async function dismissEvent() { await run(async () => {
           </div>
           <q-btn flat round dense icon="close" aria-label="Cerrar" :disable="busy" @click="dialog = ''" />
         </q-card-section>
+        <q-card-actions v-if="dialog === 'confirm'" class="confirm-help">
+          <ModuleHelp module="confirmar-banco" />
+        </q-card-actions>
         <q-card-section>
           <q-banner v-if="error" class="alert" role="alert" rounded>{{ error }}</q-banner>
           <q-form v-if="dialog === 'account'" class="editor-form" @submit="createAccount">
-            <q-select v-model="accountForm.house" outlined :options="houseOptions" label="Casa" :disable="!!editingAccount" :rules="[v => !!v || 'Selecciona una casa']" />
+            <q-select v-model="accountForm.house" outlined :options="houseOptions" label="Casa" hint="La cuenta se configura para la casa seleccionada." disable :rules="[v => !!v || 'Selecciona una casa']" />
             <q-input v-model="accountForm.name" outlined label="Nombre de la cuenta" maxlength="100" :rules="[v => !!v?.trim() || 'Indica un nombre']" />
             <q-input v-if="accountForm.bank_code !== 'FINCIMEX'" :model-value="cardPrefix" @update:model-value="identifyAccountBank" outlined label="Primeros ocho dígitos para identificar el banco" inputmode="numeric" maxlength="8" :hint="cardPrefix?.length === 8 && !identifyCubanBank(cardPrefix) ? 'Código no reconocido; selecciona el banco manualmente.' : 'Opcional. Si el código es reconocido, se selecciona el banco. Solo se guardan los primeros seis.'" />
             <q-banner v-else rounded class="info">El SMS de FINCIMEX no incluye el número de tarjeta. Configura los primeros seis y últimos cuatro dígitos para asociar este saldo.</q-banner>
@@ -503,6 +524,7 @@ async function dismissEvent() { await run(async () => {
 </template>
 
 <style scoped>
+.heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 .heading h1 { font-size: 23px; line-height: 1.3; letter-spacing: 0; color: #24354a; margin: 0; }
 .heading p, .panel-heading p, .editor-title p { color: #687285; line-height: 1.6; margin-top: 9px; }
 .alert, .success, .info { margin-top: 20px; background: #fff1f0; color: #a53535; }
@@ -527,6 +549,7 @@ async function dismissEvent() { await run(async () => {
 .actions { display: flex; align-items: center; gap: 14px; margin-top: 16px; flex-wrap: wrap; }
 .editor { width: 460px; max-width: 95vw; border-radius: 16px; padding: 12px; }
 .editor-title { display: flex; justify-content: space-between; gap: 10px; }
+.confirm-help { padding: 0 16px; }
 .editor h2 { font-size: 21px; font-weight: 800; margin: 0; }
 .editor-form { display: grid; gap: 17px; }
 .editor .alert { margin: 0 0 16px; }
@@ -538,5 +561,5 @@ async function dismissEvent() { await run(async () => {
 .balance-card .balance-value { font-size: 24px; color: #123e68; }
 .event-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; margin-top: 18px; }
 .configured-accounts { display: grid; gap: 5px; padding: 14px; margin-top: 16px; background: #f7f9fc; border-radius: 10px; color: #526a80; font-size: 13px; }
-@media (max-width: 650px) { .panel-heading { flex-direction: column; } .event-amount { align-items: start; } }
+@media (max-width: 650px) { .heading { align-items: flex-start; flex-direction: column; } .panel-heading { flex-direction: column; } .event-amount { align-items: start; } }
 </style>

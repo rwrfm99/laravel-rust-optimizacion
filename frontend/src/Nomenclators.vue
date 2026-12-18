@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import ModuleHelp from './ModuleHelp.vue'
 import { currencyFlag } from './currencies.js'
 
 const props = defineProps({ api: { type: Function, required: true } })
@@ -52,7 +53,13 @@ onMounted(async () => { await run(load); loading.value = false })
 
 <template>
   <section class="nomenclators">
-    <div class="heading"><h1>Nomencladores</h1><q-btn v-if="tab === 'expense' || tab === 'income'" unelevated no-caps color="primary" icon="add" label="Nueva categoría" @click="createCategory" /></div>
+    <div class="heading">
+      <div class="module-title-row">
+        <h1>Nomencladores</h1>
+        <ModuleHelp module="nomencladores" />
+      </div>
+      <q-btn v-if="tab === 'expense' || tab === 'income'" unelevated no-caps color="primary" icon="add" label="Nueva categoría" @click="createCategory" />
+    </div>
     <q-banner v-if="error && !dialog" class="alert" role="alert" rounded>{{ error }} <q-btn flat no-caps label="Reintentar" @click="run(load)" /></q-banner><q-banner v-if="notice" class="success" role="status" rounded>{{ notice }}</q-banner>
     <q-tabs v-model="tab" align="left" no-caps active-color="primary" indicator-color="primary" class="tabs"><q-tab name="expense" label="Gastos" /><q-tab name="income" label="Ingresos" /><q-tab name="currencies" label="Monedas" /><q-tab name="countries" label="Países" /></q-tabs>
     <div v-if="loading" class="empty" role="status">Cargando nomencladores…</div>

@@ -4,6 +4,7 @@ import Finance from './Finance.vue'
 import Nomenclators from './Nomenclators.vue'
 import HouseInvitations from './HouseInvitations.vue'
 import Banking from './Banking.vue'
+import ModuleHelp from './ModuleHelp.vue'
 import logo from './sp-system-logo.png'
 import { useQuasar } from 'quasar'
 import { Capacitor } from '@capacitor/core'
@@ -25,6 +26,7 @@ const dialog = ref(''), error = ref(''), notice = ref(''), users = ref([]), regi
 const login = reactive({ email: '', password: '' })
 const registration = reactive({ name: '', email: '', password: '' })
 const drawer = ref(false)
+const selectedHouseId = ref(null)
 const $q = useQuasar()
 const financePages = ['inicio', 'movimientos', 'presupuestos', 'prestamos', 'deudas', 'financiamientos', 'casas']
 const navigationGroups = [
@@ -194,25 +196,30 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
           </q-item>
         </q-expansion-item>
       </q-list></nav>
-      <div class="side-footer"><q-icon name="lock_outline" size="17px" /> Acceso por casa</div>
     </q-drawer>
     <q-page-container><q-page class="page-wrap" :class="{ 'summary-page': user }"><div class="content">
       <q-banner v-if="error && !dialog" class="message error-message" rounded><template #avatar><q-icon name="error_outline" /></template>{{ error }}<template #action><q-btn flat round icon="close" @click="error = ''" /></template></q-banner>
       <q-banner v-if="notice" class="message success-message" rounded><template #avatar><q-icon name="check_circle_outline" /></template>{{ notice }}<template #action><q-btn flat round icon="close" @click="notice = ''" /></template></q-banner>
-      <Finance v-if="user" v-show="financePages.includes(page)" :api="api" :user-id="user.id" :section="page" @show-debts="navigate('deudas')" @show-loans="navigate('prestamos')" @show-financings="navigate('financiamientos')" />
+      <Finance v-if="user" v-show="financePages.includes(page)" v-model:selected-house-id="selectedHouseId" :api="api" :user-id="user.id" :section="page" @show-debts="navigate('deudas')" @show-loans="navigate('prestamos')" @show-financings="navigate('financiamientos')" />
       <HouseInvitations v-if="user && page === 'invitaciones'" :api="api" @accepted="invitationAccepted" />
       <Nomenclators v-if="user && page === 'nomencladores'" :api="api" />
-      <Banking v-if="user && page === 'bancos'" :api="api" />
+      <Banking v-if="user && page === 'bancos'" :selected-house-id="selectedHouseId" :api="api" />
       <template v-if="!user"><div class="eyebrow"><span></span> TU ESPACIO DE TRABAJO</div><h1>Todo comienza aquí<span class="accent">.</span></h1><p class="lead">Organiza las finanzas de tus casas en un espacio privado.</p>
         <q-banner v-if="registrationPending" class="message success-message" rounded>Tu cuenta se creó y está pendiente de activación por un administrador. Podrás iniciar sesión cuando se active.</q-banner>
         <div class="welcome-card"><div class="welcome-icon"><q-icon name="waving_hand" size="28px" /></div><div><div class="card-kicker">BIENVENIDO</div><h2>{{ user ? `Hola, ${user.name}` : 'Bienvenido a tu panel' }}</h2><p>{{ user ? 'Tu sesión está activa. Usa el menú de usuario para acceder a las opciones disponibles.' : 'Inicia sesión para acceder a tu espacio de trabajo y a las herramientas disponibles.' }}</p>
           <div class="heading-actions"><q-btn v-if="!user" unelevated no-caps class="primary-button" label="Iniciar sesión" icon-right="arrow_forward" @click="openDialog('login')" /><q-btn v-if="!user" outline no-caps class="secondary-button" label="Crear cuenta" icon="person_add" @click="openDialog('register')" /><q-btn v-else-if="isAdmin" unelevated no-caps class="primary-button" label="Administrar usuarios" icon-right="arrow_forward" @click="admin" /></div>
         </div></div><div class="footnote"><q-icon name="lock_outline" size="17px" /> Acceso protegido para tu equipo</div>
       </template>
-      <template v-else-if="isAdmin && page === 'admin'"><div class="section-heading compact-heading"><h1>Activación de usuarios</h1></div>
+      <template v-else-if="isAdmin && page === 'admin'">
+        <div class="compact-heading module-title-row">
+          <h1>Activación de usuarios</h1>
+          <ModuleHelp module="admin" />
+        </div>
         <div class="table-card"><div class="table-heading"><div><h2>Cuentas registradas</h2><p>Activa el acceso o suspende una cuenta.</p></div><q-badge class="count-badge">{{ users.length }} usuarios</q-badge></div><div class="table-scroll"><table><thead><tr><th>USUARIO</th><th>ROL</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody><tr v-for="row in users" :key="row.id"><td><div class="person-cell"><q-avatar size="38px" class="avatar">{{ row.name.charAt(0).toUpperCase() }}</q-avatar><div><strong>{{ row.name }}</strong><span>{{ row.email }}</span></div></div></td><td>{{ row.role === 'admin' ? 'Administrador' : 'Usuario' }}</td><td><span class="access-label">{{ row.active ? 'Activo' : 'Pendiente / desactivado' }}</span></td><td><q-btn unelevated no-caps :color="row.active ? 'negative' : 'positive'" :label="row.active ? 'Desactivar' : 'Activar'" :disable="busy || row.id === user.id" @click="changeStatus(row)" /></td></tr><tr v-if="!users.length"><td colspan="4" class="empty">No hay usuarios para mostrar.</td></tr></tbody></table></div></div>
       </template>
-    </div></q-page></q-page-container>
+    </div></q-page>
+      <footer v-if="user" class="app-footer"><div class="app-footer-content"><q-icon name="lock_outline" size="17px" /> Acceso por casa</div></footer>
+    </q-page-container>
 
     <q-dialog :model-value="!!dialog" @update:model-value="v => { if (!v) dialog = '' }"><q-card class="dialog-card"><q-card-section class="dialog-header"><div><div class="card-kicker">{{ dialog === 'login' ? 'BIENVENIDO DE NUEVO' : 'CUENTA PERSONAL' }}</div><h2>{{ dialog === 'login' ? 'Iniciar sesión' : 'Crear cuenta' }}</h2><p>{{ dialog === 'login' ? 'Introduce tus datos para continuar.' : 'El administrador activará tu cuenta para que puedas comenzar.' }}</p></div><q-btn flat round dense icon="close" @click="dialog = ''" /></q-card-section><q-card-section><q-banner v-if="error" class="dialog-error" rounded>{{ error }}</q-banner>
       <q-form v-if="dialog === 'login'" class="form-stack" @submit="signIn"><label>Correo electrónico<q-input v-model="login.email" outlined type="email" autocomplete="username" required /></label><label>Contraseña<q-input v-model="login.password" outlined type="password" autocomplete="current-password" required /></label><q-btn type="submit" unelevated no-caps class="primary-button full-width" label="Entrar" :loading="busy" /></q-form>
@@ -236,6 +243,6 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
 </style>
 
 <style>
-.side-nav{background:#fff;color:#274763;border-right:1px solid #dbeaf3}.side-intro{padding:28px 24px 15px;display:flex;flex-direction:column;gap:4px}.side-intro span{font-size:12px;color:#55758d}.side-intro strong{font-size:15px;color:#073568}.side-nav .q-list{padding:10px 12px}.side-nav .nav-group-header{border-radius:9px;min-height:46px;font-size:14px;font-weight:700;color:#234563}.side-nav .nav-group-header .q-item__section--avatar{min-width:38px;color:#497596}.nav-item{border-radius:9px;margin:3px 0;min-height:43px;font-size:13px;font-weight:600}.nav-item .q-item__section--avatar{min-width:38px;color:#497596}.nav-child{margin-left:10px}.nav-active{background:#e6f5fc;color:#07539c}.nav-active .q-item__section--avatar{color:#007fac}.side-footer{margin:24px;display:flex;align-items:center;gap:8px;color:#58788f;font-size:12px}.toolbar{gap:12px}
+.side-nav{background:#fff;color:#274763;border-right:1px solid #dbeaf3}.side-intro{padding:28px 24px 15px;display:flex;flex-direction:column;gap:4px}.side-intro span{font-size:12px;color:#55758d}.side-intro strong{font-size:15px;color:#073568}.side-nav .q-list{padding:10px 12px}.side-nav .nav-group-header{border-radius:9px;min-height:46px;font-size:14px;font-weight:700;color:#234563}.side-nav .nav-group-header .q-item__section--avatar{min-width:38px;color:#497596}.nav-item{border-radius:9px;margin:3px 0;min-height:43px;font-size:13px;font-weight:600}.nav-item .q-item__section--avatar{min-width:38px;color:#497596}.nav-child{margin-left:10px}.nav-active{background:#e6f5fc;color:#07539c}.nav-active .q-item__section--avatar{color:#007fac}.toolbar{gap:12px}.app-footer{border-top:1px solid #dce8f1;background:#fff;padding:16px 6%;color:#58788f;font-size:12px}.app-footer-content{max-width:1180px;margin:0 auto;display:flex;align-items:center;justify-content:flex-end;gap:8px;text-align:right}
 .app-shell{background:#f2f7fb}.topbar{border-bottom-color:#d9e9f4}.primary-button{background:#0756a3}.accent{color:#007ebd}.avatar{background:#e4f4fc;color:#07529b}
 </style>

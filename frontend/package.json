@@ -4,8 +4,8 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "dev:lan": "vite --host 0.0.0.0",
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "dev:lan": "npm run dev",
     "build": "vite build",
     "preview": "vite preview",
     "android:sync": "vite build && cap sync android",

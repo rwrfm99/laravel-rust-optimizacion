@@ -9,12 +9,13 @@ import Loans from './Loans.vue'
 import Financings from './Financings.vue'
 import LoanReminders from './LoanReminders.vue'
 import FloatingMovement from './FloatingMovement.vue'
+import ModuleHelp from './ModuleHelp.vue'
 import { currencyFlag } from './currencies.js'
 
-const props = defineProps({ api: { type: Function, required: true }, userId: { type: [String, Number], required: true }, section: { type: String, default: 'inicio' } })
-const emit = defineEmits(['show-debts', 'show-loans', 'show-financings'])
+const props = defineProps({ api: { type: Function, required: true }, userId: { type: [String, Number], required: true }, section: { type: String, default: 'inicio' }, selectedHouseId: { type: [String, Number], default: null } })
+const emit = defineEmits(['show-debts', 'show-loans', 'show-financings', 'update:selectedHouseId'])
 const sections = {
-  inicio: ['Tu dinero, más claro', 'Organiza los ingresos y gastos de cada casa en un solo lugar.'],
+  inicio: ['Resumen', 'Organiza los ingresos y gastos de cada casa en un solo lugar.'],
   movimientos: ['Movimientos', 'Consulta y registra ingresos y gastos.'],
   presupuestos: ['Presupuestos', 'Planifica tus gastos por categoría y mes.'],
   prestamos: ['Préstamos realizados', 'Controla los importes prestados, abonos y vencimientos.'],
@@ -23,7 +24,8 @@ const sections = {
   casas: ['Casas', 'Gestiona los datos, ubicación y monedas de tus casas.']
 }
 const heading = computed(() => sections[props.section] ?? sections.inicio)
-const houses = ref([]), selected = ref(null), transactions = ref([]), budgets = ref([])
+const houses = ref([]), transactions = ref([]), budgets = ref([])
+const selected = computed({ get: () => props.selectedHouseId, set: value => emit('update:selectedHouseId', value) })
 const catalog = ref([])
 const countries = ref([])
 const currencyCatalog = ref([])
@@ -211,9 +213,10 @@ onUnmounted(() => window.removeEventListener('house-access-updated', refreshHous
 
 <template>
   <div class="finance">
-    <div v-if="!['inicio', 'presupuestos'].includes(section)" class="finance-top">
-      <div>
-        <h1>{{ heading[0] }}</h1>
+    <div class="finance-top">
+      <div class="module-title-row">
+        <h1 id="finance-page-title">{{ heading[0] }}</h1>
+        <ModuleHelp :key="section" :module="section" />
       </div>
       <q-btn v-if="section === 'movimientos'" unelevated no-caps class="primary-button" icon="add" label="Registrar movimiento" :disable="!houseReady || busy" @click="openDialog('movement')" />
       <q-btn v-if="section === 'casas'" outline no-caps class="secondary-button" icon="add_home"
