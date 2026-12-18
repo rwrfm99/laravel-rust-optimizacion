@@ -236,6 +236,7 @@ pub async fn store(form: ValidRequest<IngestBankingEvent>) -> laravel::Result<Re
         if let (Some(first6), Some(last4), Some(name)) = (card_first6, card_last4, account_name) {
             use laravel::db::values;
             db::table("bank_accounts").insert_or_ignore([values! {
+                owner_user_id: device.user_id,
                 house_id: device.house_id,
                 name: name,
                 bank_code: &bank_code,

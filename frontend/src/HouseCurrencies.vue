@@ -43,6 +43,13 @@ function useSuggestion() {
   date.value = suggestion.value.effective_on
   notice.value = 'Sugerencia aplicada al formulario. Revisa los datos y pulsa Guardar tasa.'
 }
+function editRate(existing) {
+  rateCurrency.value = existing.currency
+  rate.value = (existing.rate_scaled / 100000000).toFixed(8).replace(/\.?0+$/, '')
+  date.value = existing.effective_on
+  suggestion.value = null
+  notice.value = `Editando la tasa de ${existing.currency} del ${existing.effective_on}. Guarda para actualizarla.`
+}
 watch(rateCurrency, () => { suggestion.value = null })
 async function saveSettings() {
   busy.value = true; error.value = ''; notice.value = ''
@@ -61,7 +68,7 @@ async function saveRate() {
     const scaled = Number(match[1]) * 100000000 + Number((match[2] || '').padEnd(8, '0'))
     if (!Number.isSafeInteger(scaled) || scaled <= 0) throw new Error('Introduce una tasa positiva válida.')
     await props.api(`/houses/${houseId}/exchange-rates`, { method: 'POST', body: JSON.stringify({ currency: rateCurrency.value, effective_on: date.value, rate_scaled: scaled }) })
-    if (houseId === props.house.id) { await load(); notice.value = 'Tasa guardada.'; rate.value = '' }
+    if (houseId === props.house.id) { await load(); notice.value = 'Tasa guardada o actualizada.'; rate.value = '' }
   } catch (e) { if (houseId === props.house.id) error.value = e.message } finally { busy.value = false }
 }
 watch(() => props.house.id, load, { immediate: true })
@@ -71,13 +78,11 @@ watch(() => props.house.id, load, { immediate: true })
   <section class="currency-card" aria-label="Monedas y tasas de cambio">
     <h2>Monedas y tasas de cambio</h2><p>Moneda base: <strong>{{ house.currency }}</strong>. Los movimientos conservan la tasa usada al registrarlos.</p>
     <q-banner v-if="error" role="alert" class="error">{{ error }}</q-banner><p v-if="notice" role="status">{{ notice }}</p>
-    <template>
-      <q-toggle v-model="enabled" label="Casa multimoneda" :disable="busy" />
-      <q-select v-if="enabled" v-model="currencies" :options="enabledOptions" emit-value map-options multiple use-chips use-input input-debounce="0" outlined label="Monedas habilitadas" hint="Escribe para buscar por código o nombre. La moneda base siempre permanece habilitada; registra nuevas monedas en Nomencladores → Monedas." :disable="busy" @filter="filterCurrencies"><template #option="scope"><q-item v-bind="scope.itemProps"><q-item-section v-if="scope.opt.flag" avatar><img :src="scope.opt.flag" class="opt-flag" alt="" /></q-item-section><q-item-section>{{ scope.opt.value }}<small v-if="scope.opt.name"> — {{ scope.opt.name }}</small></q-item-section></q-item></template></q-select>
-      <q-btn no-caps color="primary" label="Guardar monedas" :loading="busy" @click="saveSettings" />
-      <q-form v-if="house.multicurrency" class="rate-form" @submit="saveRate"><h3>Configurar tasa</h3><p>Indica cuántas unidades de {{ house.currency }} equivalen a una unidad de la moneda elegida.</p><q-select v-model="rateCurrency" :options="rateCurrencyOptions" emit-value map-options outlined label="Moneda" :disable="busy || suggesting" required><template #option="scope"><q-item v-bind="scope.itemProps"><q-item-section v-if="scope.opt.flag" avatar><img :src="scope.opt.flag" class="opt-flag" alt="" /></q-item-section><q-item-section>{{ scope.opt.value }}</q-item-section></q-item></template></q-select><q-btn outline no-caps color="primary" icon="sync" label="Consultar tasa de referencia" :disable="!rateCurrency || busy" :loading="suggesting" @click="suggestRate" /><div v-if="suggestion" class="rate-suggestion" role="status"><strong>1 {{ suggestion.currency }} = {{ (suggestion.rate_scaled / 100000000).toLocaleString('es-ES', { maximumFractionDigits: 8 }) }} {{ suggestion.base }}</strong><p>Fuente: {{ suggestion.source }} · Fecha: {{ suggestion.effective_on }}. Tasa de referencia; aún no se ha guardado.</p><q-btn flat no-caps color="primary" label="Usar sugerencia" @click="useSuggestion" /></div><q-input v-model="rate" outlined inputmode="decimal" :label="`1 unidad equivale a (${house.currency})`" :disable="busy" required /><q-input v-model="date" type="date" outlined stack-label label="Vigente desde" :disable="busy" required /><q-btn type="submit" no-caps color="primary" label="Guardar tasa" :loading="busy" /></q-form>
-    </template>
-    <div v-if="rates.length"><h3>Tasas registradas</h3><div v-for="r in rates" :key="`${r.currency}-${r.effective_on}`" class="rate-row"><span>{{ r.effective_on }} · 1 {{ r.currency }}</span><strong>{{ (r.rate_scaled / 100000000).toLocaleString('es-ES', { maximumFractionDigits: 8 }) }} {{ house.currency }}</strong></div></div>
+    <q-toggle v-model="enabled" label="Casa multimoneda" :disable="busy" />
+    <q-select v-if="enabled" v-model="currencies" :options="enabledOptions" emit-value map-options multiple use-chips use-input input-debounce="0" outlined label="Monedas habilitadas" hint="Escribe para buscar por código o nombre. La moneda base siempre permanece habilitada; registra nuevas monedas en Nomencladores → Monedas." :disable="busy" @filter="filterCurrencies"><template #option="scope"><q-item v-bind="scope.itemProps"><q-item-section v-if="scope.opt.flag" avatar><img :src="scope.opt.flag" class="opt-flag" alt="" /></q-item-section><q-item-section>{{ scope.opt.value }}<small v-if="scope.opt.name"> — {{ scope.opt.name }}</small></q-item-section></q-item></template></q-select>
+    <q-btn no-caps color="primary" label="Guardar monedas" :loading="busy" @click="saveSettings" />
+    <q-form v-if="house.multicurrency" class="rate-form" @submit="saveRate"><h3>Configurar tasa</h3><p>Indica cuántas unidades de {{ house.currency }} equivalen a una unidad de la moneda elegida. Puedes actualizar una tasa registrada editando la fecha y guardando el valor.</p><q-select v-model="rateCurrency" :options="rateCurrencyOptions" emit-value map-options outlined label="Moneda" :disable="busy || suggesting" required><template #option="scope"><q-item v-bind="scope.itemProps"><q-item-section v-if="scope.opt.flag" avatar><img :src="scope.opt.flag" class="opt-flag" alt="" /></q-item-section><q-item-section>{{ scope.opt.value }}</q-item-section></q-item></template></q-select><q-btn outline no-caps color="primary" icon="sync" label="Consultar tasa de referencia" :disable="!rateCurrency || busy" :loading="suggesting" @click="suggestRate" /><div v-if="suggestion" class="rate-suggestion" role="status"><strong>1 {{ suggestion.currency }} = {{ (suggestion.rate_scaled / 100000000).toLocaleString('es-ES', { maximumFractionDigits: 8 }) }} {{ suggestion.base }}</strong><p>Fuente: {{ suggestion.source }} · Fecha: {{ suggestion.effective_on }}. Tasa de referencia; aún no se ha guardado.</p><q-btn flat no-caps color="primary" label="Usar sugerencia" @click="useSuggestion" /></div><q-input v-model="rate" outlined inputmode="decimal" :label="`1 unidad equivale a (${house.currency})`" :disable="busy" required /><q-input v-model="date" type="date" outlined stack-label label="Vigente desde" :disable="busy" required /><q-btn type="submit" no-caps color="primary" label="Guardar / actualizar tasa" :loading="busy" /></q-form>
+    <div v-if="rates.length"><h3>Tasas registradas</h3><div v-for="r in rates" :key="`${r.currency}-${r.effective_on}`" class="rate-row"><span>{{ r.effective_on }} · 1 {{ r.currency }}</span><strong>{{ (r.rate_scaled / 100000000).toLocaleString('es-ES', { maximumFractionDigits: 8 }) }} {{ house.currency }}</strong><q-btn flat dense no-caps color="primary" icon="edit" label="Editar" :disable="busy" @click="editRate(r)" /></div></div>
   </section>
 </template>
 <style scoped>

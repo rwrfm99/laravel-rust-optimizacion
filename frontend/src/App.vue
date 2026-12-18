@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import Finance from './Finance.vue'
 import Nomenclators from './Nomenclators.vue'
 import HouseInvitations from './HouseInvitations.vue'
@@ -27,19 +27,41 @@ const registration = reactive({ name: '', email: '', password: '' })
 const drawer = ref(false)
 const $q = useQuasar()
 const financePages = ['inicio', 'movimientos', 'presupuestos', 'prestamos', 'deudas', 'financiamientos', 'casas']
-const navigation = [
-  { key: 'inicio', label: 'Resumen', icon: 'dashboard' },
-  { key: 'movimientos', label: 'Movimientos', icon: 'receipt_long' },
-  { key: 'presupuestos', label: 'Presupuestos', icon: 'account_balance_wallet' },
-  { key: 'prestamos', label: 'Préstamos realizados', icon: 'handshake' },
-  { key: 'deudas', label: 'Deudas', icon: 'credit_card' },
-  { key: 'financiamientos', label: 'Financiamientos', icon: 'payments' },
-  { key: 'bancos', label: 'Bancos', icon: 'account_balance' },
-  { key: 'casas', label: 'Casas', icon: 'home_work' },
-  { key: 'invitaciones', label: 'Invitaciones', icon: 'mail' },
-  { key: 'nomencladores', label: 'Nomencladores', icon: 'category' },
-  { key: 'admin', label: 'Usuarios', icon: 'manage_accounts', admin: true }
+const navigationGroups = [
+  {
+    key: 'finanzas', label: 'Finanzas', icon: 'account_balance_wallet',
+    items: [
+      { key: 'movimientos', label: 'Movimientos', icon: 'receipt_long' },
+      { key: 'presupuestos', label: 'Presupuestos', icon: 'savings' },
+      { key: 'bancos', label: 'Bancos', icon: 'account_balance' }
+    ]
+  },
+  {
+    key: 'creditos', label: 'Compromisos financieros', icon: 'account_balance',
+    items: [
+      { key: 'prestamos', label: 'Préstamos otorgados', icon: 'handshake' },
+      { key: 'deudas', label: 'Deudas', icon: 'credit_card' },
+      { key: 'financiamientos', label: 'Créditos y financiamientos', icon: 'payments' }
+    ]
+  },
+  {
+    key: 'casas', label: 'Casas', icon: 'home_work',
+    items: [
+      { key: 'casas', label: 'Casas', icon: 'home_work' },
+      { key: 'invitaciones', label: 'Invitaciones', icon: 'mail' },
+      { key: 'nomencladores', label: 'Nomencladores', icon: 'category' }
+    ]
+  },
+  {
+    key: 'administracion', label: 'Administración', icon: 'admin_panel_settings', admin: true,
+    items: [{ key: 'admin', label: 'Usuarios y roles', icon: 'manage_accounts' }]
+  }
 ]
+const creditPages = ['prestamos', 'deudas', 'financiamientos']
+const expandedGroup = ref(page.value === 'admin' ? 'administracion' : ['casas', 'invitaciones', 'nomencladores'].includes(page.value) ? 'casas' : creditPages.includes(page.value) ? 'creditos' : 'finanzas')
+watch(page, target => {
+  expandedGroup.value = target === 'admin' ? 'administracion' : ['casas', 'invitaciones', 'nomencladores'].includes(target) ? 'casas' : creditPages.includes(target) ? 'creditos' : 'finanzas'
+})
 const isAdmin = computed(() => user.value?.role === 'admin')
 const initials = computed(() => (user.value?.name || 'U').split(' ').slice(0, 2).map(x => x[0]).join('').toUpperCase())
 
@@ -159,12 +181,18 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
     <q-drawer v-if="user" v-model="drawer" show-if-above :breakpoint="900" :width="240" bordered class="side-nav">
       <div class="side-intro"><span>Tu espacio</span><strong>Finanzas del hogar</strong></div>
       <nav aria-label="Módulos"><q-list padding>
-        <template v-for="item in navigation" :key="item.key">
-          <q-item v-if="!item.admin || isAdmin" clickable :active="page === item.key" active-class="nav-active"
-            class="nav-item" :aria-current="page === item.key ? 'page' : undefined" @click="navigate(item.key)">
+        <q-item clickable :active="page === 'inicio'" active-class="nav-active" class="nav-item nav-standalone"
+          :aria-current="page === 'inicio' ? 'page' : undefined" @click="navigate('inicio')">
+          <q-item-section avatar><q-icon name="dashboard" /></q-item-section><q-item-section>Resumen</q-item-section>
+        </q-item>
+        <q-expansion-item v-for="group in navigationGroups" v-show="!group.admin || isAdmin" :key="group.key"
+          :model-value="expandedGroup === group.key" :label="group.label" :icon="group.icon"
+          expand-separator header-class="nav-group-header" @show="expandedGroup = group.key" @hide="expandedGroup = ''">
+          <q-item v-for="item in group.items" :key="item.key" clickable :active="page === item.key" active-class="nav-active"
+            class="nav-item nav-child" :aria-current="page === item.key ? 'page' : undefined" @click="navigate(item.key)">
             <q-item-section avatar><q-icon :name="item.icon" /></q-item-section><q-item-section>{{ item.label }}</q-item-section>
           </q-item>
-        </template>
+        </q-expansion-item>
       </q-list></nav>
       <div class="side-footer"><q-icon name="lock_outline" size="17px" /> Acceso por casa</div>
     </q-drawer>
@@ -208,6 +236,6 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
 </style>
 
 <style>
-.side-nav{background:#fff;color:#274763;border-right:1px solid #dbeaf3}.side-intro{padding:28px 24px 15px;display:flex;flex-direction:column;gap:4px}.side-intro span{font-size:12px;color:#55758d}.side-intro strong{font-size:15px;color:#073568}.side-nav .q-list{padding:10px 12px}.nav-item{border-radius:9px;margin:3px 0;min-height:46px;font-size:14px;font-weight:600}.nav-item .q-item__section--avatar{min-width:38px;color:#497596}.nav-active{background:#e6f5fc;color:#07539c}.nav-active .q-item__section--avatar{color:#007fac}.side-footer{margin:24px;display:flex;align-items:center;gap:8px;color:#58788f;font-size:12px}.toolbar{gap:12px}
+.side-nav{background:#fff;color:#274763;border-right:1px solid #dbeaf3}.side-intro{padding:28px 24px 15px;display:flex;flex-direction:column;gap:4px}.side-intro span{font-size:12px;color:#55758d}.side-intro strong{font-size:15px;color:#073568}.side-nav .q-list{padding:10px 12px}.side-nav .nav-group-header{border-radius:9px;min-height:46px;font-size:14px;font-weight:700;color:#234563}.side-nav .nav-group-header .q-item__section--avatar{min-width:38px;color:#497596}.nav-item{border-radius:9px;margin:3px 0;min-height:43px;font-size:13px;font-weight:600}.nav-item .q-item__section--avatar{min-width:38px;color:#497596}.nav-child{margin-left:10px}.nav-active{background:#e6f5fc;color:#07539c}.nav-active .q-item__section--avatar{color:#007fac}.side-footer{margin:24px;display:flex;align-items:center;gap:8px;color:#58788f;font-size:12px}.toolbar{gap:12px}
 .app-shell{background:#f2f7fb}.topbar{border-bottom-color:#d9e9f4}.primary-button{background:#0756a3}.accent{color:#007ebd}.avatar{background:#e4f4fc;color:#07529b}
 </style>

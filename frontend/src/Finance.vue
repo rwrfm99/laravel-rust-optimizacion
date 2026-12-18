@@ -110,6 +110,17 @@ async function createHouse() { await run(async () => {
   const data = await props.api('/houses', { method: 'POST', body: JSON.stringify({ ...houseForm, currency: houseCountry.value?.local_currency || houseForm.currency }) })
   await loadHouses(); selected.value = data.house.id; houseForm.name = ''; dialog.value = ''; message.value = 'Casa creada.'
 }) }
+async function deleteHouse(house) {
+  if (!house?.is_owner || busy.value) return
+  const confirmed = window.confirm(`¿Eliminar la casa «${house.name}» y todos sus datos financieros? Esta acción no se puede deshacer.`)
+  if (!confirmed) return
+  await run(async () => {
+    await props.api(`/houses/${house.id}`, { method: 'DELETE' })
+    houses.value = houses.value.filter(item => item.id !== house.id)
+    if (selected.value === house.id) selected.value = houses.value[0]?.id ?? null
+    message.value = `La casa «${house.name}» y sus datos fueron eliminados.`
+  })
+}
 async function saveMovement(payload, tracking = null) {
   if (busy.value) return
   await run(async () => {
@@ -213,8 +224,24 @@ onUnmounted(() => window.removeEventListener('house-access-updated', refreshHous
     <div v-else-if="!housesLoaded" class="finance-empty"><p>No se pudo obtener la lista de casas.</p><q-btn flat no-caps color="primary" label="Reintentar" @click="loadInitial" /></div>
     <div v-else-if="houses.length" class="house-actions"><teleport to="#house-selector-target"><q-select v-model="selected" :options="houses.map(h => ({ label: h.name, value: h.id }))" emit-value map-options outlined dense class="toolbar-house-select" aria-label="Casa seleccionada" :disable="busy || !!dialog"><template #prepend><q-icon name="home_work" /></template></q-select></teleport></div>
     <div v-else class="finance-empty"><q-icon name="home_work" size="32px" /><h2>Aún no tienes casas disponibles</h2><p>Crea una casa para empezar a organizar sus ingresos, gastos y presupuestos.</p><q-btn unelevated no-caps class="primary-button" icon="add_home" label="Crear mi primera casa" @click="openDialog('house')" /></div>
+    <q-card v-if="section === 'casas' && houses.length" flat bordered class="houses-directory">
+      <q-card-section class="directory-heading"><div><h2>Datos de las casas</h2><p>{{ houses.length }} {{ houses.length === 1 ? 'casa disponible' : 'casas disponibles' }} para configurar.</p></div><q-icon name="home_work" color="primary" size="25px" /></q-card-section>
+      <q-list separator>
+        <q-item v-for="house in houses" :key="house.id" class="directory-row">
+          <q-item-section avatar><q-icon name="home" color="primary" /></q-item-section>
+          <q-item-section><q-item-label class="directory-name">{{ house.name }}</q-item-label><q-item-label caption>{{ [house.location_label, house.country_code, house.currency].filter(Boolean).join(' · ') || 'Sin ubicación indicada' }}</q-item-label></q-item-section>
+          <q-item-section side><q-btn-dropdown outline no-caps color="primary" label="Configurar" icon="settings" :disable="busy || !!dialog">
+            <q-list><q-item clickable v-close-popup @click="selected = house.id"><q-item-section avatar><q-icon name="tune" /></q-item-section><q-item-section><q-item-label>Abrir configuración</q-item-label></q-item-section></q-item></q-list>
+          </q-btn-dropdown></q-item-section>
+        </q-item>
+      </q-list>
+    </q-card>
     <div v-if="activeHouse && loadingHouse" class="finance-empty" role="status">Cargando los datos de {{ activeHouse.name }}...</div>
     <div v-else-if="activeHouse && houseError" class="finance-empty"><p role="alert">{{ houseError }}</p><q-btn flat no-caps color="primary" label="Reintentar" @click="loadHouse" /></div>
+    <template v-if="activeHouse && section === 'casas'">
+      <HouseProfile :house="activeHouse" :countries="countries" :currency-catalog="currencyCatalog" :api="api" @updated="updateHouse" @delete="deleteHouse" />
+      <ElectricityEstimate :house="activeHouse" />
+    </template>
     <template v-if="activeHouse && houseReady">
       <FinancialPlan v-show="['inicio', 'presupuestos'].includes(section)" v-model:month="planMonth" v-model:lines="planLines"
         :api="api" :house="activeHouse" :catalog="catalog" :transactions="transactions" :section="section">
@@ -232,8 +259,6 @@ onUnmounted(() => window.removeEventListener('house-access-updated', refreshHous
         @payment-saved="updateTransaction" @payment-removed="removeTransaction"
         @debt-removed="unlinkDebt" @loan-removed="unlinkLoan" />
       <Financings v-if="section === 'financiamientos'" :api="api" :house="activeHouse" :catalog="catalog" @payment-saved="updateTransaction" @payment-removed="removeTransaction" />
-      <HouseProfile v-if="section === 'casas'" :house="activeHouse" :countries="countries" :currency-catalog="currencyCatalog" :api="api" @updated="updateHouse" />
-      <ElectricityEstimate v-show="section === 'casas'" :house="activeHouse" />
       <div v-show="section === 'movimientos'" class="table-card">
         <div class="table-heading">
           <div><h2>Movimientos</h2><p>Historial de {{ activeHouse.name }}</p></div>
@@ -329,6 +354,14 @@ onUnmounted(() => window.removeEventListener('house-access-updated', refreshHous
 @media(max-width:600px) { .toolbar-house-select { width: 100%; max-width: 120px; min-width: 0; } }
 .house-actions { display: flex; justify-content: flex-end; }
 .house-actions:empty { display: none; }
+.houses-directory { margin-top: 22px; border-color: #dce8f1; border-radius: 15px; overflow: hidden; }
+.directory-heading { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+.directory-heading h2 { margin: 0; color: #24354a; font-size: 17px; font-weight: 800; }
+.directory-heading p { margin: 5px 0 0; color: #65768a; font-size: 13px; }
+.directory-row { min-height: 70px; }
+.directory-name { color: #26364a; font-weight: 700; }
+.houses-directory + .finance-empty { margin-top: 20px; }
+@media(max-width:600px) { .directory-row { padding: 10px 12px; } }
 .movement-actions, .movements td:nth-child(3), .movements td:nth-child(4) { white-space: nowrap }
 .movements td:first-child, .delete-description { overflow-wrap: anywhere; white-space: normal }
 @media (max-width: 750px) {

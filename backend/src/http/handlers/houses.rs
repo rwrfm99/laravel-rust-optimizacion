@@ -131,6 +131,22 @@ pub async fn update(auth: Authenticated<User>, form: ValidRequest<HouseProfile>)
     Ok(Json(json!({ "house": currency_settings::house_json(&house).await? })))
 }
 
+pub async fn destroy(auth: Authenticated<User>, house: House) -> laravel::Result<Json<Value>> {
+    authorize_owner(&auth, &house).await?;
+    let house_id = house.id;
+    laravel::db::transaction(async |_| {
+        // Remove restrictive payment links before deleting their parent records.
+        laravel::db::query!("DELETE FROM loan_payments WHERE loan_id IN (SELECT id FROM loans WHERE house_id={house_id})").statement().await?;
+        laravel::db::query!("DELETE FROM debt_payments WHERE debt_id IN (SELECT id FROM debts WHERE house_id={house_id})").statement().await?;
+        laravel::db::query!("DELETE FROM financing_payments WHERE financing_id IN (SELECT id FROM financings WHERE house_id={house_id})").statement().await?;
+        laravel::db::query!("DELETE FROM loans WHERE house_id={house_id}").statement().await?;
+        laravel::db::query!("DELETE FROM debts WHERE house_id={house_id}").statement().await?;
+        laravel::db::query!("DELETE FROM financings WHERE house_id={house_id}").statement().await?;
+        House::find_or_fail(house_id).await?.delete().await?;
+        Ok(Json(json!({ "deleted": true, "house_id": house_id })))
+    }).await
+}
+
 pub async fn authorize(user: &User, house: &House) -> laravel::Result<()> {
     if !HouseMembership::query()
             .filter(HouseMembership::house_id.eq(house.id) & HouseMembership::user_id.eq(user.id))

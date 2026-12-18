@@ -13,15 +13,39 @@ pub struct InvitationInput {
     email: String,
 }
 
+async fn find_user_by_email(email: &str) -> laravel::Result<Option<User>> {
+    // Resolve the ID with a one-column query, then load the model separately.
+    // This avoids trying to decode a multi-column row as a scalar value.
+    let user_id = db::query!("SELECT id FROM users WHERE LOWER(email) = LOWER({email}) LIMIT 1")
+        .select_one_as::<u64>().await?;
+    match user_id {
+        Some(id) => User::find(id).await,
+        None => Ok(None),
+    }
+}
+
+pub async fn validate_invitee(auth: Authenticated<User>, house: House, Valid(form): Valid<InvitationInput>) -> laravel::Result<Json<Value>> {
+    houses::authorize_owner(&auth, &house).await?;
+    let Some(invitee) = find_user_by_email(&form.email).await? else {
+        return Ok(Json(json!({"registered": false, "can_invite": false})));
+    };
+    let already_member = invitee.id == auth.id || HouseMembership::query()
+        .filter(HouseMembership::house_id.eq(house.id) & HouseMembership::user_id.eq(invitee.id))
+        .exists().await?;
+    let invitation_pending = HouseInvitation::query()
+        .filter(HouseInvitation::house_id.eq(house.id) & HouseInvitation::invitee_user_id.eq(invitee.id) & HouseInvitation::status.eq("pending") & HouseInvitation::expires_at.gt(laravel::now().timestamp()))
+        .exists().await?;
+    Ok(Json(json!({"registered": true, "can_invite": !already_member && !invitation_pending, "already_member": already_member, "invitation_pending": invitation_pending})))
+}
+
 pub async fn index(auth: Authenticated<User>, house: House) -> laravel::Result<Json<Value>> {
     houses::authorize_owner(&auth, &house).await?;
     let house_id = house.id;
-    let mut rows = db::query!("SELECT hm.id, hm.user_id, u.name, u.email FROM house_memberships hm JOIN users u ON u.id=hm.user_id WHERE hm.house_id={house_id} ORDER BY u.name")
-        .select_as::<Value>().await?;
-    for item in &mut rows {
-        let owner = item.get("user_id").and_then(Value::as_u64) == house.owner_user_id;
-        item["owner"] = json!(owner);
-    }
+    let rows = db::query!("SELECT hm.id, hm.user_id, u.name, u.email FROM house_memberships hm JOIN users u ON u.id=hm.user_id WHERE hm.house_id={house_id} ORDER BY u.name")
+        .select_as::<(u64, u64, String, String)>().await?;
+    let rows: Vec<Value> = rows.into_iter().map(|(id, user_id, name, email)| {
+        json!({"id": id, "user_id": user_id, "name": name, "email": email, "owner": Some(user_id) == house.owner_user_id})
+    }).collect();
     let pending = HouseInvitation::query()
         .filter(HouseInvitation::house_id.eq(house.id) & HouseInvitation::status.eq("pending") & HouseInvitation::expires_at.gt(laravel::now().timestamp()))
         .order_by(HouseInvitation::created_at.desc())
@@ -36,7 +60,7 @@ pub async fn index(auth: Authenticated<User>, house: House) -> laravel::Result<J
 
 pub async fn store(auth: Authenticated<User>, house: House, Valid(form): Valid<InvitationInput>) -> laravel::Result<Json<Value>> {
     houses::authorize_owner(&auth, &house).await?;
-    let Some(invitee) = User::query().filter(User::email.eq(&form.email)).first().await? else {
+    let Some(invitee) = find_user_by_email(&form.email).await? else {
         laravel::validation::invalid!(email => "No existe una cuenta registrada con ese correo.");
     };
     if invitee.id == auth.id || HouseMembership::query().filter(HouseMembership::house_id.eq(house.id) & HouseMembership::user_id.eq(invitee.id)).exists().await? {
@@ -54,7 +78,11 @@ pub async fn store(auth: Authenticated<User>, house: House, Valid(form): Valid<I
 
 pub async fn invitations(auth: Authenticated<User>) -> laravel::Result<Json<Value>> {
     let user_id=auth.id;
-    let rows=db::query!("SELECT i.id,i.house_id,h.name AS house_name,u.name AS inviter_name,i.expires_at FROM house_invitations i JOIN houses h ON h.id=i.house_id JOIN users u ON u.id=i.inviter_user_id WHERE i.invitee_user_id={user_id} AND i.status='pending' AND i.expires_at>NOW()").select_as::<Value>().await?;
+    let rows=db::query!("SELECT i.id,i.house_id,h.name AS house_name,u.name AS inviter_name,i.expires_at::text AS expires_at FROM house_invitations i JOIN houses h ON h.id=i.house_id JOIN users u ON u.id=i.inviter_user_id WHERE i.invitee_user_id={user_id} AND i.status='pending' AND i.expires_at>NOW()")
+        .select_as::<(u64, u64, String, String, String)>().await?;
+    let rows: Vec<Value> = rows.into_iter().map(|(id, house_id, house_name, inviter_name, expires_at)| {
+        json!({"id": id, "house_id": house_id, "house_name": house_name, "inviter_name": inviter_name, "expires_at": expires_at})
+    }).collect();
     Ok(Json(json!({"invitations":rows})))
 }
 

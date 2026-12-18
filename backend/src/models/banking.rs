@@ -9,6 +9,7 @@ pub const BANKING_SMS_WRITE: &str = "banking:sms:write";
 #[model]
 pub struct BankAccount {
     pub id: u64,
+    pub owner_user_id: u64,
     pub house_id: u64,
     pub name: String,
     pub bank_code: String,

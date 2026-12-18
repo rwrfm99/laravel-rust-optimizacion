@@ -52,7 +52,9 @@ pub fn routes(route: &mut Router) {
         route.get("/api/houses", houses::index);
         route.post("/api/houses", houses::store);
         route.put("/api/houses/{house}/profile", houses::update);
+        route.delete("/api/houses/{house}", houses::destroy);
         route.get("/api/houses/{house}/memberships", house_memberships::index);
+        route.post("/api/houses/{house}/invitations/validate", house_memberships::validate_invitee);
         route
             .post("/api/houses/{house}/invitations", house_memberships::store)
             .middleware(Throttle::per_minute(5).bucket("house-invitations"));

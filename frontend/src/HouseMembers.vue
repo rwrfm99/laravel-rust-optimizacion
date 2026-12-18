@@ -9,6 +9,9 @@ const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
+const emailValidated = ref('')
+const canInvite = ref(false)
+const validationMessage = ref('')
 
 async function load() {
   const result = await props.api(`/houses/${props.house.id}/memberships`)
@@ -20,20 +23,60 @@ async function run(action) {
   busy.value = true
   error.value = ''
   notice.value = ''
-  try { await action() } catch (e) { error.value = e.message } finally { busy.value = false }
+  try { await action() } catch (e) {
+    error.value = String(e?.message || '').includes('a single-value database query must return exactly one column')
+      ? 'No se pudo validar el correo. Inténtalo de nuevo.'
+      : (e?.message || 'No se pudo completar la operación. Inténtalo de nuevo.')
+  } finally { busy.value = false }
 }
 
 async function invite() {
+  if (emailValidated.value !== email.value.trim().toLowerCase() || !canInvite.value) return
   await run(async () => {
     const result = await props.api(`/houses/${props.house.id}/invitations`, {
       method: 'POST',
       body: JSON.stringify({ email: email.value.trim() })
     })
     email.value = ''
+    emailValidated.value = ''
+    canInvite.value = false
+    validationMessage.value = ''
     await load()
     notice.value = `Invitación creada para ${result.email}. El usuario podrá aceptarla desde su cuenta.`
   })
 }
+
+async function validateEmail() {
+  const normalizedEmail = email.value.trim().toLowerCase()
+  emailValidated.value = ''
+  canInvite.value = false
+  validationMessage.value = ''
+  if (!normalizedEmail) {
+    error.value = 'Escribe un correo para validarlo.'
+    return
+  }
+  await run(async () => {
+    const result = await props.api(`/houses/${props.house.id}/invitations/validate`, {
+      method: 'POST',
+      body: JSON.stringify({ email: normalizedEmail })
+    })
+    emailValidated.value = normalizedEmail
+    canInvite.value = result.can_invite === true
+    validationMessage.value = !result.registered
+      ? 'No encontramos una cuenta registrada con ese correo.'
+      : result.already_member
+        ? 'Esta persona ya tiene acceso a la casa.'
+        : result.invitation_pending
+          ? 'Ya hay una invitación pendiente para este correo.'
+          : 'Correo validado. Ya puedes enviar la invitación.'
+  })
+}
+
+watch(email, () => {
+  emailValidated.value = ''
+  canInvite.value = false
+  validationMessage.value = ''
+})
 
 async function removeMember(member) {
   if (!window.confirm(`¿Quitar a ${member.name} de esta casa?`)) return
@@ -68,10 +111,14 @@ onMounted(async () => {
     <q-banner v-if="error" class="members-error" role="alert" rounded>{{ error }}</q-banner>
     <q-banner v-if="notice" class="members-notice" role="status" rounded>{{ notice }}</q-banner>
 
-    <q-form class="invite-form" @submit="invite">
+    <q-form class="invite-form" @submit.prevent="invite">
       <q-input v-model="email" outlined type="email" autocomplete="email" label="Correo de la cuenta" hint="Debe tener una cuenta registrada. Si está pendiente de activación, podrá aceptar después." required />
-      <q-btn type="submit" unelevated no-caps color="primary" icon="mail" label="Invitar" :loading="busy" />
+      <div class="invite-actions">
+        <q-btn type="button" outline no-caps color="primary" icon="fact_check" label="Validar" :loading="busy" :disable="!email.trim()" @click="validateEmail" />
+        <q-btn type="submit" unelevated no-caps color="primary" icon="mail" label="Invitar" :loading="busy" :disable="!canInvite || emailValidated !== email.trim().toLowerCase()" />
+      </div>
     </q-form>
+    <p v-if="validationMessage" class="validation-message" :class="{ 'validation-ok': canInvite }" role="status">{{ validationMessage }}</p>
     <p class="mail-note">El correo depende de la configuración de envío del servidor. Las invitaciones también aparecen dentro de la cuenta invitada.</p>
 
     <div v-if="loading" class="members-empty" role="status">Cargando participantes…</div>
@@ -97,5 +144,5 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.members-card{background:#fff;border:1px solid #dce8f1;border-radius:15px;margin-top:20px;padding:22px 26px}.members-heading{display:flex;justify-content:space-between;align-items:start;gap:15px}.members-heading h2{font-size:17px;font-weight:800}.members-heading p,.mail-note{font-size:13px;line-height:1.55;color:#65768a;margin:6px 0 0}.invite-form{display:flex;align-items:start;gap:12px;margin-top:20px}.invite-form .q-field{flex:1}.invite-form .q-btn{min-height:40px;margin-top:2px}.mail-note{font-size:12px;margin-top:7px}.member-list{margin-top:15px}.member-row{display:flex;align-items:center;gap:11px;border-top:1px solid #edf1f5;padding:12px 0}.member-avatar{background:#e7f4fc;color:#07539c;font-weight:700}.member-info{display:flex;flex:1;flex-direction:column;gap:3px;min-width:0}.member-info strong{font-size:13px}.member-info small{font-size:12px;color:#748195;overflow:hidden;text-overflow:ellipsis}.members-empty{padding:20px 0;color:#748195;font-size:13px}.pending-list{border-top:1px solid #e8eef3;margin-top:12px;padding-top:15px}.pending-list h3{font-size:14px;margin:0 0 8px}.pending-row{display:flex;align-items:center;gap:8px;padding:7px 0;font-size:13px;color:#394b60}.pending-row small{margin-left:auto;color:#7b8794}.members-error,.members-notice{margin-top:14px;background:#fff0f0;color:#a53535}.members-notice{background:#eaf9f1;color:#287954}@media(max-width:600px){.members-card{padding:19px}.invite-form{align-items:stretch;flex-direction:column}.pending-row{flex-wrap:wrap}.pending-row small{margin-left:28px}}
+.members-card{background:#fff;border:1px solid #dce8f1;border-radius:15px;margin-top:20px;padding:22px 26px}.members-heading{display:flex;justify-content:space-between;align-items:start;gap:15px}.members-heading h2{font-size:17px;font-weight:800}.members-heading p,.mail-note{font-size:13px;line-height:1.55;color:#65768a;margin:6px 0 0}.invite-form{display:flex;align-items:start;gap:12px;margin-top:20px}.invite-form .q-field{flex:1}.invite-actions{display:flex;gap:9px}.invite-form .q-btn{min-height:40px;margin-top:2px}.validation-message{font-size:12px;color:#a53535;margin:8px 0 0}.validation-ok{color:#287954}.mail-note{font-size:12px;margin-top:7px}.member-list{margin-top:15px}.member-row{display:flex;align-items:center;gap:11px;border-top:1px solid #edf1f5;padding:12px 0}.member-avatar{background:#e7f4fc;color:#07539c;font-weight:700}.member-info{display:flex;flex:1;flex-direction:column;gap:3px;min-width:0}.member-info strong{font-size:13px}.member-info small{font-size:12px;color:#748195;overflow:hidden;text-overflow:ellipsis}.members-empty{padding:20px 0;color:#748195;font-size:13px}.pending-list{border-top:1px solid #e8eef3;margin-top:12px;padding-top:15px}.pending-list h3{font-size:14px;margin:0 0 8px}.pending-row{display:flex;align-items:center;gap:8px;padding:7px 0;font-size:13px;color:#394b60}.pending-row small{margin-left:auto;color:#7b8794}.members-error,.members-notice{margin-top:14px;background:#fff0f0;color:#a53535}.members-notice{background:#eaf9f1;color:#287954}@media(max-width:600px){.members-card{padding:19px}.invite-form{align-items:stretch;flex-direction:column}.invite-actions{justify-content:flex-start}.pending-row{flex-wrap:wrap}.pending-row small{margin-left:28px}}
 </style>

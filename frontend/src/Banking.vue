@@ -325,7 +325,7 @@ async function dismissEvent() { await run(async () => {
     </div>
 
     <div class="panel">
-      <div class="panel-heading"><div><h2>Saldos de cuentas</h2><p>Último saldo informado por SMS; no es un saldo bancario en tiempo real.</p></div><q-btn outline no-caps color="primary" icon="add" label="Configurar cuenta" :disable="busy" @click="openAccount()" /></div>
+      <div class="panel-heading"><div><h2>Saldos de cuentas</h2><p>Solo ves las cuentas de tu usuario. El último saldo informado por SMS no es un saldo bancario en tiempo real.</p></div><q-btn outline no-caps color="primary" icon="add" label="Configurar cuenta" :disable="busy" @click="openAccount()" /></div>
       <div v-if="accounts.length" class="balance-grid">
         <article v-for="account in accounts" :key="account.id" class="balance-card">
           <div class="balance-card-heading"><q-icon name="account_balance" size="22px" /><strong>{{ account.name }} · {{ bankName(account.bank_code) }}</strong></div>
@@ -340,7 +340,7 @@ async function dismissEvent() { await run(async () => {
     </div>
 
     <div class="panel">
-      <div class="panel-heading"><div><h2>Operaciones recibidas</h2><p>Ninguna operación se registra automáticamente: revisa y confirma cada evento.</p></div>
+      <div class="panel-heading"><div><h2>Operaciones recibidas</h2><p>Ninguna operación se registra automáticamente: revisa y confirma cada evento. Al confirmarlo, se aplica a la casa indicada en el dispositivo que lo recibió.</p></div>
       <q-badge v-if="pendingCount" color="warning">{{ pendingCount }} por revisar</q-badge></div>
       <div class="event-filters" v-if="events.length">
         <q-select v-model="accountFilter" outlined dense clearable emit-value map-options :options="accountOptions" label="Cuenta" />

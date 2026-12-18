@@ -91,7 +91,8 @@ pub async fn configure_fincimex_account(
             invalid!(event => "Este saldo FINCIMEX ya tiene una cuenta configurada.");
         }
         let account = match BankAccount::first_where(
-            BankAccount::house_id.eq(house.id)
+            BankAccount::owner_user_id.eq(auth.id)
+                & BankAccount::house_id.eq(house.id)
                 & BankAccount::bank_code.eq("FINCIMEX")
                 & BankAccount::card_first6.eq(first6)
                 & BankAccount::card_last4.eq(last4),
@@ -101,6 +102,7 @@ pub async fn configure_fincimex_account(
             Some(account) => account,
             None => {
                 create!(BankAccount {
+                    owner_user_id: auth.id,
                     house_id: house.id,
                     name: name,
                     bank_code: "FINCIMEX",
