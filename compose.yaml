@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:17-bookworm
+    image: postgres:17-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-nomia}
       POSTGRES_USER: ${POSTGRES_USER:-nomia}
