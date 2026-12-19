@@ -39,6 +39,7 @@ services:
       context: ./frontend
       args:
         VITE_API_BASE_URL: ${PUBLIC_URL:?Configura PUBLIC_URL en .env}
+        BUILD_APK: ${BUILD_APK:-true}
     ports:
       - "${WEB_PORT:-8080}:80"
     volumes:

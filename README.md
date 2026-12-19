@@ -20,7 +20,11 @@ docker compose up --build -d
 docker compose exec backend app admin:create
 ```
 
-Abre la dirección `PUBLIC_URL` y usa el comando interactivo para crear el primer administrador. La web redirige `/api` al backend; la base de datos permanece en el volumen `postgres_data`. La primera construcción descarga dependencias de Rust, Node, Android SDK y Gradle y puede tardar bastante. Cada reconstrucción del frontend compila una APK **debug** y, al iniciar el contenedor, copia `nomia-familiar-android.apk` en `frontend/public` y la ofrece desde la web. No es una APK firmada para distribución de producción.
+Abre la dirección `PUBLIC_URL` y usa el comando interactivo para crear el primer administrador. La web redirige `/api` al backend; la base de datos permanece en el volumen `postgres_data`.
+
+Configura `BUILD_APK=true` en `.env` para compilar una APK **debug** junto con la web (es el valor predeterminado). La construcción descarga Android SDK y Gradle y puede tardar bastante. Al iniciar, el contenedor copia la APK a `frontend/public` y la ofrece desde la web. No está firmada para distribución de producción.
+
+En Raspberry Pi u otro equipo donde no quieras compilar Android, configura `BUILD_APK=false` y ejecuta `docker compose up --build -d`. La web se compila sin Android SDK ni Gradle. Si quieres ofrecer una APK compilada en otro equipo, cópiala como `frontend/public/nomia-familiar-android.apk` y reinicia el frontend con `docker compose restart frontend`; si no existe, la descarga responderá con error 404. No uses `DOCKER_DEFAULT_PLATFORM=linux/amd64` para esta instalación ARM.
 
 La URL se incorpora a la APK durante la compilación. Si cambia, actualiza `.env` y ejecuta `docker compose up --build -d` para regenerarla; el teléfono debe poder acceder a esa dirección. Para Android con HTTPS, configura `CORS_ALLOWED_ORIGINS` con el origen de la WebView (`https://` seguido del nombre de host de `PUBLIC_URL`, sin puerto); valida el inicio de sesión en el dispositivo. La APK debug permite HTTP para pruebas en red local. Consulta [APK_ANDROID.md](APK_ANDROID.md) para conocer las limitaciones móviles y de SMS.
 
