@@ -3,7 +3,7 @@ WORKDIR /app
 COPY . .
 RUN cargo build --release --locked
 
-FROM debian:bookworm-slim
+FROM debian:bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 && rm -rf /var/lib/apt/lists/* && useradd --create-home app
 WORKDIR /app
 COPY --from=build /app/target/release/laravel-rust-skeleton /usr/local/bin/app
