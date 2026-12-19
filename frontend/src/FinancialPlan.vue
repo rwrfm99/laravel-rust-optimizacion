@@ -300,3 +300,10 @@ onMounted(() => { void load(); void loadDebts(); void loadFinancings() })
 <style scoped>
 .first-stats{margin-bottom:18px}.summary-heading{align-items:center}.summary-heading h2{margin:0}@media(max-width:650px){.summary-heading{flex-direction:row;align-items:center}.summary-heading .plan-actions{width:auto}}.summary-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.summary-cards>article{min-width:0}@media(max-width:900px){.summary-cards{grid-template-columns:1fr}}.plan-insights,.actual-categories{margin-top:15px}.actual-fill{background:#0753a2}.adult-input{max-width:340px;margin-top:18px}.actual-empty{grid-template-columns:repeat(4,minmax(0,1fr))}.detail-amount{text-align:right;white-space:nowrap}.annual-legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:#657488}.annual-legend span{display:flex;align-items:center;gap:6px}.annual-legend i{width:9px;height:9px;border-radius:2px}.legend-income{background:#0753a2}.legend-target{background:#5b9b85}@media(max-width:900px){.actual-empty{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.actual-empty{grid-template-columns:1fr}}
 </style>
+
+<style scoped>
+@media (max-width: 650px) {
+  .plan-details > .panel-heading { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .plan-details > .panel-heading > .q-btn { align-self: flex-start; min-height: 40px; max-width: 100%; }
+}
+</style>

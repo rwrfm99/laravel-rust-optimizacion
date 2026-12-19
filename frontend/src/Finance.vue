@@ -388,3 +388,9 @@ onUnmounted(() => window.removeEventListener('house-access-updated', refreshHous
 <style scoped>
 .catalog-groups{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:0 27px 24px}.catalog-groups h3{font-size:13px;line-height:1.4;font-weight:700;margin:0 0 8px;color:#555f76}.catalog-elements{padding:5px 8px 12px 38px}.catalog-elements .q-chip{background:#f3f4fb;color:#495375}.catalog-icon{color:#5d69cb}@media(max-width:650px){.catalog-groups{grid-template-columns:1fr}}.flag-input{width:24px;height:16px;border-radius:2px;display:block}.flag-option{width:22px;height:15px;border-radius:2px;display:block}
 </style>
+
+<style scoped>
+@media (max-width: 650px) {
+  .finance-top .header-period-picker { flex: 0 0 auto; width: auto; min-width: 150px; align-self: flex-start; margin-left: 0; }
+}
+</style>
