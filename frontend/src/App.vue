@@ -152,11 +152,22 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
   <q-layout view="hHh LpR fFf" class="app-shell">
     <q-header class="topbar">
       <q-toolbar class="toolbar">
-        <q-btn v-if="user" flat round dense icon="menu" aria-label="Abrir o cerrar menú" @click="drawer = !drawer" />
+        <q-btn v-if="user" flat round dense icon="menu" aria-label="Abrir o cerrar menú" :aria-expanded="drawer" aria-controls="mobile-module-navigation" class="mobile-menu" @click="drawer = !drawer" />
         <button class="brand" @click="navigate('inicio')" aria-label="Ir al inicio">
           <img :src="logo" alt="SP System" class="brand-logo" />
         </button>
+        <div v-if="user" id="module-heading-target" class="navbar-module-heading">
+          <div v-if="isAdmin && page === 'admin'"><h1>Activación de usuarios</h1><p>Administra el acceso de las cuentas registradas.</p></div>
+        </div>
 
+        <nav v-if="user" class="top-navigation" aria-label="Navegación principal">
+          <q-btn flat no-caps icon="dashboard" label="Resumen" :class="{ 'top-nav-active': page === 'inicio' }" :aria-current="page === 'inicio' ? 'page' : undefined" @click="navigate('inicio')" />
+          <template v-for="group in navigationGroups" :key="group.key">
+            <q-btn-dropdown v-if="!group.admin || isAdmin" flat no-caps :icon="group.icon" :label="group.label" :class="{ 'top-nav-active': group.items.some(item => item.key === page) }">
+              <q-list><q-item v-for="item in group.items" :key="item.key" clickable v-close-popup :active="page === item.key" :aria-current="page === item.key ? 'page' : undefined" @click="navigate(item.key)"><q-item-section avatar><q-icon :name="item.icon" /></q-item-section><q-item-section>{{ item.label }}</q-item-section></q-item></q-list>
+            </q-btn-dropdown>
+          </template>
+        </nav>
         <q-space />
 
         <div v-if="user" id="house-selector-target" class="toolbar-house"></div>
@@ -180,7 +191,7 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
 
     </q-header>
 
-    <q-drawer v-if="user" v-model="drawer" show-if-above :breakpoint="900" :width="240" bordered class="side-nav">
+    <q-drawer v-if="user" id="mobile-module-navigation" v-model="drawer" overlay :width="240" bordered class="side-nav">
       <div class="side-intro"><span>Tu espacio</span><strong>Finanzas del hogar</strong></div>
       <nav aria-label="Módulos"><q-list padding>
         <q-item clickable :active="page === 'inicio'" active-class="nav-active" class="nav-item nav-standalone"
@@ -197,10 +208,11 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
         </q-expansion-item>
       </q-list></nav>
     </q-drawer>
-    <q-page-container><q-page class="page-wrap" :class="{ 'summary-page': user }"><div class="content">
+    <div v-if="user" class="mobile-quick-nav" role="navigation" aria-label="Accesos rápidos"><q-btn v-for="item in [{key:'inicio',label:'Resumen',icon:'dashboard'}, {key:'movimientos',label:'Movimientos',icon:'receipt_long'}, {key:'bancos',label:'Cuentas',icon:'account_balance'}, {key:'presupuestos',label:'Presupuesto',icon:'savings'}]" :key="item.key" flat no-caps :icon="item.icon" :label="item.label" :class="{ 'top-nav-active': page === item.key }" :aria-current="page === item.key ? 'page' : undefined" @click="navigate(item.key)" /></div>
+    <q-page-container><q-page class="page-wrap" :class="{ 'summary-page': user, 'dashboard-page': user && page === 'inicio' }"><div class="content">
       <q-banner v-if="error && !dialog" class="message error-message" rounded><template #avatar><q-icon name="error_outline" /></template>{{ error }}<template #action><q-btn flat round icon="close" @click="error = ''" /></template></q-banner>
       <q-banner v-if="notice" class="message success-message" rounded><template #avatar><q-icon name="check_circle_outline" /></template>{{ notice }}<template #action><q-btn flat round icon="close" @click="notice = ''" /></template></q-banner>
-      <Finance v-if="user" v-show="financePages.includes(page)" v-model:selected-house-id="selectedHouseId" :api="api" :user-id="user.id" :section="page" @show-debts="navigate('deudas')" @show-loans="navigate('prestamos')" @show-financings="navigate('financiamientos')" />
+      <Finance v-if="user" v-show="financePages.includes(page)" v-model:selected-house-id="selectedHouseId" :api="api" :user-id="user.id" :section="page" @show-debts="navigate('deudas')" @show-loans="navigate('prestamos')" @show-financings="navigate('financiamientos')" @show-movements="navigate('movimientos')" @show-accounts="navigate('bancos')" />
       <HouseInvitations v-if="user && page === 'invitaciones'" :api="api" @accepted="invitationAccepted" />
       <Nomenclators v-if="user && page === 'nomencladores'" :api="api" />
       <Banking v-if="user && page === 'bancos'" :selected-house-id="selectedHouseId" :api="api" />
@@ -211,10 +223,7 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
         </div></div><div class="footnote"><q-icon name="lock_outline" size="17px" /> Acceso protegido para tu equipo</div>
       </template>
       <template v-else-if="isAdmin && page === 'admin'">
-        <div class="compact-heading module-title-row">
-          <h1>Activación de usuarios</h1>
-          <ModuleHelp module="admin" />
-        </div>
+        <ModuleHelp module="admin" />
         <div class="table-card"><div class="table-heading"><div><h2>Cuentas registradas</h2><p>Activa el acceso o suspende una cuenta.</p></div><q-badge class="count-badge">{{ users.length }} usuarios</q-badge></div><div class="table-scroll"><table><thead><tr><th>USUARIO</th><th>ROL</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody><tr v-for="row in users" :key="row.id"><td><div class="person-cell"><q-avatar size="38px" class="avatar">{{ row.name.charAt(0).toUpperCase() }}</q-avatar><div><strong>{{ row.name }}</strong><span>{{ row.email }}</span></div></div></td><td>{{ row.role === 'admin' ? 'Administrador' : 'Usuario' }}</td><td><span class="access-label">{{ row.active ? 'Activo' : 'Pendiente / desactivado' }}</span></td><td><q-btn unelevated no-caps :color="row.active ? 'negative' : 'positive'" :label="row.active ? 'Desactivar' : 'Activar'" :disable="busy || row.id === user.id" @click="changeStatus(row)" /></td></tr><tr v-if="!users.length"><td colspan="4" class="empty">No hay usuarios para mostrar.</td></tr></tbody></table></div></div>
       </template>
     </div></q-page>
@@ -245,4 +254,68 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
 <style>
 .side-nav{background:#fff;color:#274763;border-right:1px solid #dbeaf3}.side-intro{padding:28px 24px 15px;display:flex;flex-direction:column;gap:4px}.side-intro span{font-size:12px;color:#55758d}.side-intro strong{font-size:15px;color:#073568}.side-nav .q-list{padding:10px 12px}.side-nav .nav-group-header{border-radius:9px;min-height:46px;font-size:14px;font-weight:700;color:#234563}.side-nav .nav-group-header .q-item__section--avatar{min-width:38px;color:#497596}.nav-item{border-radius:9px;margin:3px 0;min-height:43px;font-size:13px;font-weight:600}.nav-item .q-item__section--avatar{min-width:38px;color:#497596}.nav-child{margin-left:10px}.nav-active{background:#e6f5fc;color:#07539c}.nav-active .q-item__section--avatar{color:#007fac}.toolbar{gap:12px}.app-footer{border-top:1px solid #dce8f1;background:#fff;padding:16px 6%;color:#58788f;font-size:12px}.app-footer-content{max-width:1180px;margin:0 auto;display:flex;align-items:center;justify-content:flex-end;gap:8px;text-align:right}
 .app-shell{background:#f2f7fb}.topbar{border-bottom-color:#d9e9f4}.primary-button{background:#0756a3}.accent{color:#007ebd}.avatar{background:#e4f4fc;color:#07529b}
+</style>
+
+<style>
+/* Visual inspirado en el panel financiero de referencia. */
+.topbar .toolbar { position: relative; }
+.navbar-module-heading { min-width: 0; width: min(260px, 19vw); }
+.navbar-module-heading h1 { margin: 0; color: #24354a; font-size: 16px; font-weight: 700; line-height: 1.25; letter-spacing: 0; }
+.navbar-module-heading p { margin: 3px 0 0; color: #6b7b8c; font-size: 11px; line-height: 1.3; }
+@media (min-width: 1201px) and (max-width: 1500px) { .navbar-module-heading { width: 150px; } .navbar-module-heading p { display: none; } }
+@media (max-width: 600px) { .navbar-module-heading { display: none; } }
+.navbar-module-heading .bank-navbar-heading p { display: block; }
+.dashboard-page { padding-left: clamp(16px, 2.2vw, 32px); padding-right: clamp(16px, 2.2vw, 32px); }
+.dashboard-page .content { max-width: none; }
+.top-navigation { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 2px; white-space: nowrap; padding: 5px; background: #fff; border: 1px solid #e5edf4; border-radius: 999px; box-shadow: 0 2px 12px rgba(20, 56, 88, .04); }
+.top-navigation .q-btn { border-radius: 22px; font-size: 12px; padding: 6px 8px; color: #53697b; }
+.top-navigation .q-icon { font-size: 18px; }
+.top-navigation .top-nav-active, .mobile-quick-nav .top-nav-active { background: #e2f1fb; color: #0756a3; }
+.mobile-menu, .mobile-quick-nav { display: none; }
+@media (max-width: 1200px) { .top-navigation .q-btn { font-size: 11px; padding: 6px; } }
+@media (max-width: 1200px) { .top-navigation { display: none; } .mobile-menu { display: inline-flex; } .mobile-quick-nav { display: flex; position: fixed; z-index: 2000; bottom: 0; left: 0; right: 0; justify-content: space-around; padding: 5px 8px max(5px, env(safe-area-inset-bottom)); background: white; border-top: 1px solid #dce9f4; } .mobile-quick-nav .q-btn { flex: 1; min-width: 0; border-radius: 18px; font-size: 11px; } .summary-page { padding-bottom: 85px !important; } }
+@media (max-width: 420px) { .mobile-quick-nav .q-btn { padding: 5px 2px; } .mobile-quick-nav .q-btn__content { flex-direction: column; gap: 2px; line-height: 1.2; } .mobile-quick-nav .q-icon { font-size: 20px; } }
+.app-shell { background: #f2f7fb; }
+.topbar { background: #f2f7fb; color: #082957; border-bottom: 0; }
+.side-nav { background: #061f49; color: #e3effb; border-right: 1px solid #174375; }
+.side-intro strong { color: #fff; }
+.side-intro span { color: #afc8df; }
+.side-nav .nav-group-header, .side-nav .nav-item { color: #e3effb; }
+.side-nav .nav-group-header .q-item__section--avatar, .side-nav .nav-item .q-item__section--avatar { color: #a9cce6; }
+.side-nav .nav-active { background: #bfeefa; color: #062b57; }
+.side-nav .nav-active .q-item__section--avatar { color: #0756a3; }
+.primary-button { background: #0756a3; color: #fff; }
+.avatar { background: #e2f4fc; color: #0756a3; }
+.app-footer { background: #f8fbfd; border-color: #dce9f4; color: #516e88; }
+.app-shell .q-field--outlined .q-field__control { border-radius: 10px; }
+.app-shell .q-btn:not(.q-btn--round) { border-radius: 10px; }
+.top-navigation .q-btn, .mobile-quick-nav .q-btn { border-radius: 22px !important; }
+.app-shell .q-card { border-color: #e4ebf1; }
+.content :is(.metric-card, .plan-stats article, .panel, .dcc-panel, .activity-card, .accounts-card, .obligations, .loan-card, .financings .item, .financings .totals > div, .category-grid .category, .table-card, .profile-card, .members-card, .currency-card, .estimate-card, .invite-card, .balance-card, .budgets, .houses-directory) {
+  transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .content :is(.metric-card, .plan-stats article, .panel, .dcc-panel, .activity-card, .accounts-card, .obligations, .loan-card, .financings .item, .financings .totals > div, .category-grid .category, .table-card, .profile-card, .members-card, .currency-card, .estimate-card, .invite-card, .balance-card, .budgets, .houses-directory):hover {
+    transform: translateY(-2px);
+    border-color: #bdd9ed;
+    box-shadow: 0 9px 24px rgba(15, 62, 105, .09);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .content :is(.metric-card, .plan-stats article, .panel, .dcc-panel, .activity-card, .accounts-card, .obligations, .loan-card, .financings .item, .financings .totals > div, .category-grid .category, .table-card, .profile-card, .members-card, .currency-card, .estimate-card, .invite-card, .balance-card, .budgets, .houses-directory) { transition: none; }
+}
+.side-nav .nav-item, .side-nav .nav-group-header { transition: background-color .2s ease, color .2s ease; }
+.side-nav .nav-item:not(.nav-active):hover { background: #163b66; }
+.app-shell .q-btn { transition: box-shadow .2s ease, background-color .2s ease, transform .2s ease; }
+@media (hover: hover) { .app-shell .q-btn:not(.disabled):hover { transform: translateY(-1px); } }
+@media (prefers-reduced-motion: reduce) {
+  .side-nav .nav-item, .side-nav .nav-group-header, .app-shell .q-btn { transition: none; }
+  .app-shell .q-btn:not(.disabled):hover { transform: none; }
+}
+.q-btn:focus-visible, button:focus-visible { outline: 2px solid #008ac7; outline-offset: 2px; }
+@media (max-width: 650px) {
+  .side-nav { max-width: 88vw; }
+  .topbar .toolbar { min-height: 56px; gap: 6px; }
+}
+
 </style>

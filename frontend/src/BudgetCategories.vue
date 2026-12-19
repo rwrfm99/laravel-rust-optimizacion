@@ -145,7 +145,7 @@ watch(() => props.month, () => { notice.value = ''; dialog.value = false })
 </template>
 
 <style scoped>
-.budgets{margin-top:18px;padding:20px 22px 6px;border:1px solid #e5eaf0;border-radius:14px;background:#fff;color:#24354a;font-size:13px;font-variant-numeric:tabular-nums}
+.budgets{margin-top:18px;padding:20px 22px 6px;border:1px solid #e4ebf1;border-radius:16px;background:#fff;color:#24354a;font-size:13px;font-variant-numeric:tabular-nums;box-shadow:0 2px 12px #1735540a}
 header,.numbers,.status,.category,.preview>div{display:flex;align-items:center;justify-content:space-between;gap:10px}
 header{margin-bottom:18px;flex-wrap:wrap}
 h3{font-size:17px;font-weight:800;line-height:1.4;margin:0}
@@ -153,7 +153,7 @@ h3{font-size:17px;font-weight:800;line-height:1.4;margin:0}
 .budgets .empty,.budgets .notice{margin-bottom:16px}
 .budget{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) minmax(0,1fr);gap:22px;align-items:center;padding:16px 0;border-top:1px solid #edf0f5;overflow-wrap:anywhere}
 .category{justify-content:flex-start;font-size:14px}
-.category-icon{background:#eff1ff;color:#5260c5;border-radius:12px;padding:10px;flex:none}
+.category-icon{background:#eaf5fc;color:#0756a3;border-radius:12px;padding:10px;flex:none}
 small{display:block;font-size:12px}
 .numbers{color:#59697f;flex-wrap:wrap;gap:4px 10px}
 .numbers strong{color:#24354a}

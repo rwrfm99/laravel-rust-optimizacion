@@ -78,8 +78,7 @@ onMounted(load)
 
 <template>
   <section class="financings" aria-label="Financiamientos de la casa">
-    <div class="intro"><div><h2>Compras y servicios financiados</h2><p>Controla lo pendiente y registra cada pago cuando lo realices.</p></div><q-btn unelevated no-caps color="primary" icon="add" label="Nuevo financiamiento" :disable="loading || busy" @click="openCreate()" /></div>
-    <div class="explanation"><q-icon name="info_outline" size="20px" /><p>El importe financiado no se registra como ingreso. Cada pago se registra como gasto en su fecha.</p></div>
+    <div class="explanation"><q-icon name="info_outline" size="20px" /><p>El importe financiado no se registra como ingreso. Cada pago se registra como gasto en su fecha.</p><q-btn class="financing-create" unelevated no-caps color="primary" icon="add" label="Nuevo financiamiento" :disable="loading || busy" @click="openCreate()" /></div>
     <q-banner v-if="notice" class="success" role="status">{{ notice }}</q-banner>
     <div v-if="loading" class="empty" role="status">Cargando financiamientos…</div>
     <div v-else-if="error && !dialog" class="empty" role="alert"><p>No se pudieron cargar los financiamientos. {{ error }}</p><q-btn flat no-caps color="primary" label="Reintentar" @click="load" /></div>
@@ -122,7 +121,20 @@ onMounted(load)
 </template>
 
 <style scoped>
+.explanation { flex-wrap: wrap; }
+.explanation p { flex: 1 1 240px; }
+.financing-create { margin-left: auto; }
 .financing-progress { margin:0 0 20px; }.progress-label { display:flex; justify-content:space-between; gap:12px; margin-bottom:8px; color:#52677f; font-size:12px; }.progress-label strong { color:#16804a; }
 .financings { display:grid; gap:18px; color:#25364b; }.intro { display:flex; justify-content:space-between; align-items:center; gap:18px; }.intro h2 { margin:0; font-size:20px; }.intro p,.item-head p { color:#617187; margin:5px 0 0; font-size:13px; }.explanation { display:flex; gap:10px; align-items:flex-start; padding:14px 16px; background:#eaf7fc; color:#365476; border-radius:10px; }.explanation p { margin:0; font-size:13px; }.totals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }.totals div,.item,.empty { background:#fff; border:1px solid #e2e8f1; border-radius:12px; }.totals div { padding:18px; display:grid; gap:7px; }.totals span,.amounts span { color:#62748a; font-size:12px; }.totals strong { font-size:20px; overflow-wrap:anywhere; }.list { display:grid; gap:14px; }.item { padding:20px; }.item-head { display:flex; justify-content:space-between; gap:12px; }.item-head h3 { margin:4px 0 0; font-size:17px; }.type { color:#4c6290; font-size:12px; }.amounts { display:flex; flex-wrap:wrap; gap:18px 40px; margin:20px 0; }.amounts div { display:grid; gap:5px; }.actions { display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:12px; color:#62748a; }.actions .q-btn { margin-left:auto; }.payment-row { display:flex; justify-content:space-between; gap:15px; padding:8px; border-top:1px solid #edf1f6; font-size:13px; }.empty { padding:30px; text-align:center; color:#617187; }.empty h3 { margin:10px 0 4px; font-size:16px; color:#25364b; }.empty p { margin:4px 0; }.editor { width:570px; max-width:95vw; }.editor-heading { display:flex; justify-content:space-between; align-items:start; }.editor-heading h2 { margin:0; font-size:20px; }.editor-heading p { color:#62748a; margin:5px 0 0; }.form { display:grid; gap:14px; }.form p { margin:0; }.payment-note { color:#52677f; font-size:13px; }.error { background:#fff0f0; color:#a53535; margin-bottom:14px; }.success { background:#eaf9f1; color:#287954; }
 @media(max-width:600px) { .intro { align-items:flex-start; flex-direction:column; }.totals { grid-template-columns:1fr; }.amounts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }.item { padding:16px; } }
+</style>
+
+<style scoped>
+.totals div, .item, .empty { border-color: #e5edf4; border-radius: 16px; box-shadow: 0 2px 12px rgba(23, 63, 94, .04); }
+.totals div { padding: 15px 17px; }
+.item { padding: 20px; }
+.explanation { background: #eff7fc; border: 1px solid #dcecf6; border-radius: 14px; }
+.editor { border-radius: 16px; }
+@media (min-width: 1200px) { .list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+@media (max-width: 600px) { .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); } .item { padding: 16px; } .actions { flex-wrap: wrap; } .payment-row { flex-wrap: wrap; } }
 </style>

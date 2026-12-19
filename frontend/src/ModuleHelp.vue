@@ -3,6 +3,7 @@ import { computed, ref, useId } from 'vue'
 
 const props = defineProps({ module: { type: String, required: true } })
 const open = ref(false)
+const visible = ref(true)
 const titleId = useId()
 
 const bankExamples = [
@@ -104,8 +105,11 @@ const guide = computed(() => guides[props.module])
 
 <template>
   <template v-if="guide">
-    <q-btn outline no-caps color="primary" icon="help_outline" label="Ayuda"
-      class="module-help-button" aria-haspopup="dialog" :aria-label="`Ayuda sobre ${guide.title}`" @click="open = true" />
+    <div v-if="visible" :class="{ 'floating-help': module !== 'confirmar-banco' }">
+      <q-btn outline no-caps color="primary" icon="help_outline" label="Ayuda"
+        class="module-help-button" aria-haspopup="dialog" :aria-label="`Ayuda sobre ${guide.title}`" @click="open = true" />
+      <q-btn v-if="module !== 'confirmar-banco'" round dense unelevated icon="close" class="dismiss-help" aria-label="Ocultar botón de ayuda" @click="visible = false" />
+    </div>
     <q-dialog v-model="open" :aria-labelledby="titleId">
       <q-card class="module-help-card">
         <q-card-section class="module-help-intro">
@@ -132,6 +136,10 @@ const guide = computed(() => guides[props.module])
 
 <style scoped>
 .module-help-button { border-radius: 8px; min-height: 44px; }
+.floating-help { position: fixed; left: 20px; bottom: 20px; z-index: 1001; }
+.floating-help .module-help-button { background: #fff !important; border-radius: 24px; padding: 0 17px; box-shadow: 0 4px 16px #173f5e26; }
+.dismiss-help { position: absolute; top: -9px; right: -9px; width: 24px; height: 24px; min-height: 24px; background: #fff; color: #40566c; box-shadow: 0 2px 8px #173f5e26; font-size: 9px; }
+@media (max-width: 1200px) { .floating-help { bottom: calc(78px + env(safe-area-inset-bottom)); left: 14px; } }
 .module-help-card { width: 480px; border-radius: 14px; color: #24354a; }
 .module-help-intro, .module-help-examples { padding: 20px; }
 .module-help-intro h2 { margin: 0 0 8px; font-size: 22px; line-height: 1.3; }

@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { PLAN_GROUPS, annualPlan, balanceBeforeMonth, financingPlan, monthlyActuals, parseCents, planCategories, summarizePlan } from './financialPlan.js'
 import DailyCashChart from './DailyCashChart.vue'
 import CurrencySummary from './CurrencySummary.vue'
+import FinancialMetricCard from './FinancialMetricCard.vue'
 
 const props = defineProps({
   api: { type: Function, required: true },
@@ -175,6 +176,7 @@ onMounted(() => { void load(); void loadDebts(); void loadFinancings() })
 
 <template>
   <section class="plan" aria-labelledby="finance-page-title">
+    <div class="period-card"><span>Período del plan</span><slot name="period" /></div>
     <slot v-if="validMonth && section === 'presupuestos'" :lines="loading || financingLoading || (error && !dialog) || financingError ? null : [...monthLines, ...financingLines]" />
     <q-banner v-if="error && !dialog" class="plan-error" role="alert" rounded>{{ error }} <q-btn flat no-caps label="Reintentar" @click="load" /></q-banner><q-banner v-if="notice" class="plan-notice" role="status" rounded>{{ notice }}</q-banner>
     <q-banner v-if="debtError" class="plan-error" role="alert">{{ debtError }} <q-btn flat no-caps label="Reintentar" @click="loadDebts" /></q-banner>
@@ -185,9 +187,18 @@ onMounted(() => { void load(); void loadDebts(); void loadFinancings() })
     <div v-else-if="financingLoading" class="plan-empty" role="status">Cargando cuotas de financiamiento…</div>
     <template v-else-if="!error && !financingError">
       <p v-if="financings.some(item => item.monthly_payment_cents && item.currency === house.currency)" class="comparison-note">Las cuotas de financiamiento son una estimación que comienza en el mes de adquisición; el calendario real puede ser distinto. Revisa los conceptos manuales para no presupuestar dos veces la misma cuota.</p>
-      <div v-if="!hasPlan" class="plan-stats actual-empty first-stats"><article><span>Ingresos registrados</span><strong>{{ money(actuals.income) }}</strong><small>{{ monthLabel(month) }}</small></article><article><span>Gastos registrados</span><strong>{{ money(actuals.expense) }}</strong><small>{{ monthLabel(month) }}</small></article><article><span>Saldo trasladado</span><strong>{{ money(openingBalance) }}</strong><small>Movimientos anteriores al mes</small></article><article class="featured"><span>Saldo al cierre</span><strong>{{ money(actualClosingBalance) }}</strong><small>Saldo anterior + ingresos − gastos</small></article></div>
-      <div v-if="hasPlan" class="plan-stats first-stats"><article><span>Ingresos previstos</span><strong>{{ money(summary.income) }}</strong><small>Por mes</small></article><article><span>Gastos previstos</span><strong>{{ money(summary.expenses) }}</strong><small>Sin la reserva de ahorro</small></article><article><span>Reserva de ahorro</span><strong>{{ money(summary.savings) }}</strong><small>Objetivo mensual</small></article><article class="featured"><span>Cierre previsto con saldo anterior</span><strong>{{ money(projectedClosingBalance) }}</strong><small>Incluye {{ money(openingBalance) }} trasladados · después del ahorro</small></article></div>
-      <DailyCashChart v-if="section === 'inicio'" :transactions="transactions" :month="month" :currency="money" />
+      <div v-if="section === 'inicio'" class="dashboard-metrics first-stats" aria-label="Resumen de movimientos registrados">
+        <FinancialMetricCard title="Ingresos del mes" :value="money(actuals.income)" :description="monthLabel(month)" icon="south_west" status="income" />
+        <FinancialMetricCard title="Gastos del mes" :value="money(actuals.expense)" :description="monthLabel(month)" icon="north_east" status="expense" />
+        <FinancialMetricCard title="Saldo trasladado" :value="money(openingBalance)" description="Movimientos anteriores al mes" icon="account_balance_wallet" />
+        <FinancialMetricCard title="Saldo al cierre" :value="money(actualClosingBalance)" description="Saldo anterior + ingresos − gastos" icon="account_balance" />
+      </div>
+      <div v-if="hasPlan" class="plan-stats first-stats" :class="{ 'dashboard-planned': section === 'inicio' }"><article><span>Ingresos previstos</span><strong>{{ money(summary.income) }}</strong><small>Por mes</small></article><article><span>Gastos previstos</span><strong>{{ money(summary.expenses) }}</strong><small>Sin la reserva de ahorro</small></article><article><span>Reserva de ahorro</span><strong>{{ money(summary.savings) }}</strong><small>Objetivo mensual</small></article><article><span>Cierre previsto con saldo anterior</span><strong>{{ money(projectedClosingBalance) }}</strong><small>Incluye {{ money(openingBalance) }} trasladados · después del ahorro</small></article></div>
+      <div v-else-if="section !== 'inicio'" class="plan-stats actual-empty first-stats"><article><span>Ingresos registrados</span><strong>{{ money(actuals.income) }}</strong><small>{{ monthLabel(month) }}</small></article><article><span>Gastos registrados</span><strong>{{ money(actuals.expense) }}</strong><small>{{ monthLabel(month) }}</small></article><article><span>Saldo trasladado</span><strong>{{ money(openingBalance) }}</strong><small>Movimientos anteriores al mes</small></article><article><span>Saldo al cierre</span><strong>{{ money(actualClosingBalance) }}</strong><small>Saldo anterior + ingresos − gastos</small></article></div>
+      <div v-if="section === 'inicio'" class="dashboard-visuals">
+        <DailyCashChart :transactions="transactions" :month="month" :currency="money" />
+        <slot name="expense-breakdown" />
+      </div>
       <CurrencySummary v-if="section === 'inicio'" :house="house" :transactions="transactions" :month="month" />
       <slot v-if="section === 'inicio'" name="after-panorama" />
       <template v-if="!hasPlan"><div class="plan-empty"><q-icon name="edit_calendar" size="28px" /><div><strong>{{ section === 'inicio' ? 'Sin datos previstos para este mes' : 'Empieza con tu primer concepto' }}</strong><p>{{ section === 'inicio' ? 'Los indicadores previstos aparecerán cuando exista un plan para este mes.' : 'Añade los ingresos, gastos y ahorro previstos para el mes. Son un plan, separado de tus movimientos reales.' }}</p></div></div></template>
@@ -285,6 +296,18 @@ onMounted(() => { void load(); void loadDebts(); void loadFinancings() })
 </template>
 
 <style scoped>
+.period-card { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; margin-bottom: 12px; background: white; border: 1px solid #e4ebf1; border-radius: 14px; color: #64768a; font-size: 13px; }
+.period-card :deep(.header-period-picker) { width: auto; min-width: 155px; margin-left: auto; }
+.dashboard-visuals { display: grid; grid-template-columns: minmax(0, 2fr) minmax(250px, 1fr); gap: 16px; align-items: stretch; }
+.dashboard-metrics { gap: 10px; }
+.plan-stats.first-stats { gap: 10px; }
+.plan-stats.first-stats article { padding: 13px 16px; gap: 5px; }
+.plan-stats.first-stats strong { font-size: 19px; }
+.first-stats { margin-bottom: 12px; }
+@media (max-width: 900px) { .dashboard-visuals { grid-template-columns: minmax(0, 1fr); } }
+.dashboard-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; }
+@media(max-width:900px){.dashboard-metrics{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:420px){.dashboard-metrics{grid-template-columns:1fr;}}
 .concept-label { display: flex; gap: 7px; align-items: center; min-width: 0; overflow-wrap: anywhere }
 .concept-label .q-icon { color: #0753a2 }
 .concept-label small { display: block; color: #637187; font-size: 11px }
@@ -302,8 +325,34 @@ onMounted(() => { void load(); void loadDebts(); void loadFinancings() })
 </style>
 
 <style scoped>
+.plan-stats article, .panel {
+  border-color: #dce8f2;
+  box-shadow: 0 5px 20px rgba(15, 62, 105, .045);
+  transition: box-shadow .22s ease, border-color .22s ease, transform .22s ease;
+}
+.plan-stats article.featured { background: #0756a3; border-color: #0756a3; }
+.detail-group { background: #f8fbfd; border-color: #e2edf5; }
+.detail-line { transition: background-color .2s ease; }
+@media (hover: hover) {
+  .plan-stats article:hover, .panel:hover { border-color: #bdd9ed; box-shadow: 0 9px 24px rgba(15, 62, 105, .09); transform: translateY(-2px); }
+  .detail-line:hover { background: #edf7fc; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plan-stats article, .panel, .detail-line { transition: none; }
+  .plan-stats article:hover, .panel:hover { transform: none; }
+}
 @media (max-width: 650px) {
   .plan-details > .panel-heading { flex-direction: column; align-items: flex-start; gap: 12px; }
   .plan-details > .panel-heading > .q-btn { align-self: flex-start; min-height: 40px; max-width: 100%; }
+}
+</style>
+
+<style scoped>
+@media (max-width: 600px) {
+  .dashboard-metrics, .dashboard-planned { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; grid-auto-rows: 1fr; gap: 6px !important; }
+  .dashboard-metrics :deep(.metric-card), .dashboard-planned article { min-width: 0; height: 100%; padding: 9px 6px !important; gap: 4px; }
+  .dashboard-metrics :deep(.metric-icon), .dashboard-metrics :deep(small), .dashboard-planned small { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .dashboard-metrics :deep(.metric-card > span), .dashboard-planned article > span { min-height: 2.6em; font-size: 10px; line-height: 1.3; overflow-wrap: anywhere; }
+  .dashboard-metrics :deep(.metric-card > strong), .plan-stats.first-stats.dashboard-planned article > strong { font-size: 11px; line-height: 1.25; letter-spacing: 0; overflow-wrap: anywhere; }
 }
 </style>

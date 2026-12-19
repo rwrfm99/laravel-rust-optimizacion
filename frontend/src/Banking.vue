@@ -276,27 +276,22 @@ async function dismissEvent() { await run(async () => {
 
 <template>
   <section class="banking">
-    <div class="heading">
-      <div>
-        <div class="module-title-row">
-          <h1>Sincronización PAGOxMOVIL</h1>
-          <ModuleHelp module="bancos" />
-        </div>
-        <p>Recibe operaciones bancarias desde SMS autorizados de PAGOxMOVIL y revísalas antes de registrarlas como movimientos.</p>
-      </div>
-    </div>
+    <teleport to="#module-heading-target">
+      <div class="bank-navbar-heading"><h1>Sincronización PAGOxMOVIL</h1><p>Revisa tus operaciones por SMS.</p></div>
+    </teleport>
+    <ModuleHelp module="bancos" />
     <q-banner v-if="error && !dialog" class="alert" role="alert" rounded>{{ error }}<q-btn flat no-caps label="Reintentar" @click="run(load)" /></q-banner>
     <q-banner v-if="notice" class="success" role="status" rounded>{{ notice }}</q-banner>
     <q-banner v-if="!native" class="info" rounded>
       <template #avatar><q-icon name="phone_android" /></template>
       La lectura de SMS y la sincronización automática solo están disponibles en la aplicación Android. Descárgala e instálala en tu teléfono para vincularlo y usar este módulo.
-      <template #action><q-btn tag="a" :href="androidAppDownload" download="nomia-familiar-android.apk" unelevated no-caps color="primary" icon="download" label="Descargar aplicación Android" /></template>
     </q-banner>
 
     <div class="panel">
       <div class="panel-heading">
         <div><h2>Dispositivos vinculados</h2><p>Cada teléfono se vincula a una casa y solo puede enviar eventos de esa casa.</p></div>
         <q-btn v-if="native" unelevated no-caps color="primary" icon="add" label="Vincular dispositivo" :disable="busy" @click="openLink" />
+        <q-btn v-else tag="a" :href="androidAppDownload" download="nomia-familiar-android.apk" unelevated no-caps color="primary" icon="download" label="Descargar aplicación Android" />
       </div>
       <div v-if="loading" class="empty" role="status">Cargando…</div>
       <div v-else-if="!visibleDevices.length" class="empty">No hay dispositivos vinculados a esta casa.</div>
@@ -561,5 +556,28 @@ async function dismissEvent() { await run(async () => {
 .balance-card .balance-value { font-size: 24px; color: #123e68; }
 .event-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; margin-top: 18px; }
 .configured-accounts { display: grid; gap: 5px; padding: 14px; margin-top: 16px; background: #f7f9fc; border-radius: 10px; color: #526a80; font-size: 13px; }
-@media (max-width: 650px) { .heading { align-items: flex-start; flex-direction: column; } .panel-heading { flex-direction: column; } .event-amount { align-items: start; } }
+.banking { color: #274763; }
+.heading { padding: 4px 0 6px; }
+.heading h1 { color: #073568; font-weight: 800; }
+.heading p, .panel-heading p, .editor-title p { color: #60798e; }
+.panel { border-color: #dbeaf3; box-shadow: 0 4px 18px #1d527009; }
+.panel-heading h2 { color: #073568; font-weight: 800; }
+.status-cell, .event-summary { background: #f3f9fd; border-color: #dbeaf3; }
+.status-cell strong { color: #073568; }
+.status-cell span, .device-main small, .balance-main small, .event-main small, .hint { color: #60798e; }
+.device-row, .balance-row, .event-row { border-color: #e5f0f6; }
+.balance-card { background: #f3f9fd; border-color: #d6eaf5; box-shadow: 0 3px 12px #07539c08; }
+.balance-card-heading { color: #0756a3; }
+.balance-value { overflow-wrap: anywhere; }
+.banking :deep(.q-btn:focus-visible), .banking :deep(.q-field:focus-within) { outline: 2px solid #007ebd; outline-offset: 2px; }
+@media (max-width: 650px) {
+  .heading { align-items: flex-start; flex-direction: column; }
+  .panel { padding: 16px; }
+  .panel-heading { flex-direction: column; }
+  .event-amount { align-items: start; }
+  .device-main, .balance-main, .event-main { min-width: 0; flex-basis: 100%; overflow-wrap: anywhere; }
+  .event-actions, .event-actions .q-btn { width: 100%; }
+  .status-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); }
+  .editor { max-width: 96vw; padding: 4px; }
+}
 </style>

@@ -5,5 +5,5 @@ import '@quasar/extras/material-icons/material-icons.css'
 import App from './App.vue'
 
 createApp(App).use(Quasar, {
-  config: { brand: { primary: '#0755a2', secondary: '#007d9f', accent: '#00a6d6' } }
+  config: { brand: { primary: '#0756a3', secondary: '#007fae', accent: '#00aee8' } }
 }).mount('#app')

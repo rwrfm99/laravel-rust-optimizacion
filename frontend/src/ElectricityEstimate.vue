@@ -21,3 +21,10 @@ const number = value => value.toLocaleString('es-ES', { maximumFractionDigits: 2
 <style scoped>
 .estimate-card{margin-top:20px;padding:24px 26px;background:#f5f7ff;border:1px solid #e2e7fa;border-radius:15px}.estimate-title{display:flex;gap:12px;align-items:center}.estimate-icon{width:42px;height:42px;border-radius:11px;display:grid;place-items:center;color:#5361c9;background:#e5eaff}.estimate-title h2{font-size:17px;font-weight:800}.estimate-title p,.explanation{font-size:13px;color:#596477;line-height:1.6;margin:5px 0 0}.estimate-result{display:flex;flex-direction:column;gap:4px;margin:20px 0 12px}.estimate-result span,.estimate-result small{font-size:12px;color:#596477}.estimate-result strong{font-size:25px;color:#28346f}.estimate-card a{display:inline-block;color:#4655b5;font-size:13px;margin-top:9px}.estimate-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:20px 0 10px}.estimated-cost{font-size:15px;color:#28346f;margin:12px 0}.estimated-cost strong{font-size:18px}@media(max-width:600px){.estimate-card{padding:20px}.estimate-fields{grid-template-columns:1fr}}
 </style>
+
+<style scoped>
+.estimate-card { background: #f8fbfe; border-color: #dce8f2; border-radius: 16px; box-shadow: 0 2px 12px #1735540a; }
+.estimate-icon { background: #e5f4fc; color: #0756a3; }
+.estimate-result strong, .estimated-cost { color: #073568; }
+.estimate-card a { color: #0756a3; }
+</style>

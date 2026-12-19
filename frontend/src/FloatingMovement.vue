@@ -58,8 +58,8 @@ onUnmounted(() => window.removeEventListener('resize', resize))
 </template>
 
 <style scoped>
-.floating-movement{position:fixed;z-index:1000;width:56px;height:56px;border:0;border-radius:50%;display:grid;place-items:center;background:#5965de;color:white;box-shadow:0 8px 24px #27378355;cursor:grab;touch-action:none}
-.floating-movement:active{cursor:grabbing}.floating-movement:focus-visible{outline:3px solid #253ca3;outline-offset:3px}.floating-movement:disabled{opacity:.5;cursor:not-allowed}
+.floating-movement{position:fixed;z-index:1000;width:56px;height:56px;border:0;border-radius:50%;display:grid;place-items:center;background:#0756a3;color:white;box-shadow:0 6px 18px #0756a340;cursor:grab;touch-action:none}
+.floating-movement:active{cursor:grabbing}.floating-movement:focus-visible{outline:3px solid #008ac7;outline-offset:3px}.floating-movement:disabled{opacity:.5;cursor:not-allowed}
 
 @media (prefers-reduced-motion: no-preference) {
   .floating-movement:not(:disabled) .movement-icon {

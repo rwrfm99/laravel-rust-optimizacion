@@ -376,3 +376,11 @@ watch(path, () => {
 .loan-dialog{width:460px;max-width:95vw;border-radius:14px;padding:10px}.loan-form{display:grid;gap:16px}.dialog-error{background:#fff0f0;color:#a53535;margin-bottom:16px}.dialog-hint{margin:0}
 @media(max-width:700px){.loan-toolbar{flex-direction:column-reverse;align-items:stretch}.loan-summary{grid-template-columns:1fr}.loan-amounts{grid-template-columns:repeat(2,minmax(0,1fr))}.loan-card,.loan-summary article,.loan-empty{padding:17px}.loan-actions{justify-content:stretch}.loan-actions .q-btn{flex:1}.payment-row{grid-template-columns:minmax(0,1fr) auto}.payment-actions{grid-column:1/-1;justify-content:flex-end}}
 </style>
+
+<style scoped>
+.loan-card, .loan-summary article, .loan-empty { border: 1px solid #e5edf4; border-radius: 16px; box-shadow: 0 2px 12px rgba(23, 63, 94, .04); }
+.projection { background: #f3f8fc; }
+.projection-bar span, .projection-column { background: #0756a3; }
+.loan-dialog { border-radius: 16px; }
+@media (max-width: 700px) { .loan-amounts { gap: 12px; } .loan-actions .q-btn { min-height: 42px; } }
+</style>

@@ -3,6 +3,9 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import HouseProfile from './HouseProfile.vue'
 import ElectricityEstimate from './ElectricityEstimate.vue'
 import FinancialPlan from './FinancialPlan.vue'
+import DashboardActivity from './DashboardActivity.vue'
+import DashboardAccounts from './DashboardAccounts.vue'
+import DashboardObligations from './DashboardObligations.vue'
 import BudgetCategories from './BudgetCategories.vue'
 import MovementForm from './MovementForm.vue'
 import Loans from './Loans.vue'
@@ -14,9 +17,9 @@ import { currencyFlag } from './currencies.js'
 import MonthPicker from './MonthPicker.vue'
 
 const props = defineProps({ api: { type: Function, required: true }, userId: { type: [String, Number], required: true }, section: { type: String, default: 'inicio' }, selectedHouseId: { type: [String, Number], default: null } })
-const emit = defineEmits(['show-debts', 'show-loans', 'show-financings', 'update:selectedHouseId'])
+const emit = defineEmits(['show-debts', 'show-loans', 'show-financings', 'show-movements', 'show-accounts', 'update:selectedHouseId'])
 const sections = {
-  inicio: ['Resumen', 'Organiza los ingresos y gastos de cada casa en un solo lugar.'],
+  inicio: ['Resumen financiero', 'Consulta de forma rápida la situación financiera de tu hogar.'],
   movimientos: ['Movimientos', 'Consulta y registra ingresos y gastos.'],
   presupuestos: ['Presupuestos', 'Planifica tus gastos por categoría y mes.'],
   prestamos: ['Préstamos realizados', 'Controla los importes prestados, abonos y vencimientos.'],
@@ -214,15 +217,11 @@ onUnmounted(() => window.removeEventListener('house-access-updated', refreshHous
 
 <template>
   <div class="finance">
+    <teleport v-if="['inicio', 'movimientos', 'presupuestos', 'prestamos', 'deudas', 'financiamientos', 'casas'].includes(section)" to="#module-heading-target">
+      <div><h1 id="finance-page-title">{{ heading[0] }}</h1><p>{{ heading[1] }}</p></div>
+    </teleport>
     <div class="finance-top">
-      <div class="module-title-row">
-        <h1 id="finance-page-title">{{ heading[0] }}</h1>
-        <ModuleHelp :key="section" :module="section" />
-      </div>
-      <MonthPicker v-if="['inicio', 'presupuestos'].includes(section)" v-model="planMonth" class="header-period-picker" />
-      <q-btn v-if="section === 'movimientos'" unelevated no-caps class="primary-button" icon="add" label="Registrar movimiento" :disable="!houseReady || busy" @click="openDialog('movement')" />
-      <q-btn v-if="section === 'casas'" outline no-caps class="secondary-button" icon="add_home"
-        label="Nueva casa" :disable="loadingHouses || !housesLoaded || busy" @click="openDialog('house')" />
+      <ModuleHelp :key="section" :module="section" />
     </div>
     <q-banner v-if="error && !dialog" class="message error-message" role="alert" rounded>{{ error }}</q-banner><q-banner v-if="message" class="message success-message" role="status" rounded>{{ message }}</q-banner>
     <div v-if="loadingHouses" class="finance-empty" role="status">Cargando casas...</div>
@@ -230,7 +229,7 @@ onUnmounted(() => window.removeEventListener('house-access-updated', refreshHous
     <div v-else-if="houses.length" class="house-actions"><teleport to="#house-selector-target"><q-select v-model="selected" :options="houses.map(h => ({ label: h.name, value: h.id }))" emit-value map-options outlined dense class="toolbar-house-select" aria-label="Casa seleccionada" :disable="busy || !!dialog"><template #prepend><q-icon name="home_work" /></template></q-select></teleport></div>
     <div v-else class="finance-empty"><q-icon name="home_work" size="32px" /><h2>Aún no tienes casas disponibles</h2><p>Crea una casa para empezar a organizar sus ingresos, gastos y presupuestos.</p><q-btn unelevated no-caps class="primary-button" icon="add_home" label="Crear mi primera casa" @click="openDialog('house')" /></div>
     <q-card v-if="section === 'casas' && houses.length" flat bordered class="houses-directory">
-      <q-card-section class="directory-heading"><div><h2>Datos de las casas</h2><p>{{ houses.length }} {{ houses.length === 1 ? 'casa disponible' : 'casas disponibles' }} para configurar.</p></div><q-icon name="home_work" color="primary" size="25px" /></q-card-section>
+      <q-card-section class="directory-heading"><div><h2>Datos de las casas</h2><p>{{ houses.length }} {{ houses.length === 1 ? 'casa disponible' : 'casas disponibles' }} para configurar.</p></div><q-btn outline no-caps color="primary" icon="add_home" label="Nueva casa" :disable="loadingHouses || !housesLoaded || busy" @click="openDialog('house')" /></q-card-section>
       <q-list separator>
         <q-item v-for="house in houses" :key="house.id" class="directory-row">
           <q-item-section avatar><q-icon name="home" color="primary" /></q-item-section>
@@ -250,8 +249,17 @@ onUnmounted(() => window.removeEventListener('house-access-updated', refreshHous
     <template v-if="activeHouse && houseReady">
       <FinancialPlan v-show="['inicio', 'presupuestos'].includes(section)" v-model:month="planMonth" v-model:lines="planLines"
         :api="api" :house="activeHouse" :catalog="catalog" :transactions="transactions" :section="section">
+        <template #period><MonthPicker v-model="planMonth" class="header-period-picker" /></template>
+        <template #expense-breakdown>
+          <DashboardActivity view="breakdown" :transactions="transactions" :month="planMonth" :currency="activeHouse.currency" />
+        </template>
         <template #after-panorama>
           <LoanReminders v-if="section === 'inicio'" :api="api" :house="activeHouse" @open="emit('show-loans')" />
+          <div class="dashboard-extra">
+            <DashboardActivity class="dashboard-recent" view="recent" :transactions="transactions" :month="planMonth" :currency="activeHouse.currency" @show-movements="emit('show-movements')" />
+            <DashboardAccounts :api="api" :house-id="activeHouse.id" @show-accounts="emit('show-accounts')" />
+            <DashboardObligations :api="api" :house="activeHouse" @show-debts="emit('show-debts')" @show-loans="emit('show-loans')" @show-financings="emit('show-financings')" />
+          </div>
         </template>
         <template #default="{ lines }">
           <BudgetCategories :api="api" :house="activeHouse" :month="planMonth" :catalog="catalog"
@@ -267,7 +275,7 @@ onUnmounted(() => window.removeEventListener('house-access-updated', refreshHous
       <div v-show="section === 'movimientos'" class="table-card">
         <div class="table-heading">
           <div><h2>Movimientos</h2><p>Historial de {{ activeHouse.name }}</p></div>
-          <q-badge class="count-badge">{{ transactions.length }} registros</q-badge>
+          <div class="movement-heading-actions"><q-badge class="count-badge">{{ transactions.length }} registros</q-badge><q-btn unelevated no-caps class="primary-button" icon="add" label="Registrar movimiento" :disable="!houseReady || busy" @click="openDialog('movement')" /></div>
         </div>
         <div class="table-scroll">
           <table class="movements">
@@ -352,6 +360,12 @@ onUnmounted(() => window.removeEventListener('house-access-updated', refreshHous
 </template>
 
 <style scoped>
+.movement-heading-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.dashboard-extra { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; align-items: stretch; }
+.dashboard-recent { margin-top: 0 !important; }
+.dashboard-extra :deep(.obligations) { margin-top: 0; }
+@media (max-width: 1100px) { .dashboard-extra { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dashboard-recent { grid-column: 1 / -1; } }
+@media (max-width: 700px) { .dashboard-extra { grid-template-columns: 1fr; } .dashboard-recent { grid-column: auto; } }
 .finance-top { align-items: center; }
 .finance-top h1 { margin: 0; font-size: 23px; line-height: 1.3; letter-spacing: 0; color: #24354a; }
 .header-period-picker { flex: 0 0 184px; width: 184px; margin-left: auto; }

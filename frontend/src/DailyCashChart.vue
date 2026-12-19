@@ -11,6 +11,7 @@ const props = defineProps({
 const months = ref(1)
 const active = ref(null)
 const hovered = ref(null)
+const pointerPosition = ref(null)
 const gradientId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
 const days = computed(() => cashFlowDays(props.transactions, props.month, Number(months.value)))
 const activeData = computed(() => days.value.find(day => day.date === active.value))
@@ -19,7 +20,7 @@ const hoveredData = computed(() => days.value[hoveredIndex.value])
 const totalIncome = computed(() => days.value.reduce((sum, day) => sum + day.income, 0))
 const totalExpense = computed(() => days.value.reduce((sum, day) => sum + day.expense, 0))
 const hasMovements = computed(() => days.value.some(day => day.incomes.length || day.expenses.length))
-watch([() => props.month, months], () => { active.value = null; hovered.value = null })
+watch([() => props.month, months], () => { active.value = null; hovered.value = null; pointerPosition.value = null })
 
 const width = 1000, height = 300, left = 55, right = 16, top = 20, bottom = 42
 const plotWidth = width - left - right, plotHeight = height - top - bottom
@@ -55,13 +56,29 @@ function shortAmount(cents) {
 function toggle(day) {
   if (day.incomes.length || day.expenses.length) active.value = active.value === day.date ? null : day.date
 }
+function followPointer(event, day) {
+  hovered.value = day.date
+  const bounds = event.currentTarget.closest('.dcc-chart-inner').getBoundingClientRect()
+  pointerPosition.value = {
+    x: Math.max(110, Math.min(event.clientX - bounds.left, bounds.width - 110)),
+    y: Math.max(120, event.clientY - bounds.top - 8)
+  }
+}
+function focusDay(event, day, index) {
+  hovered.value = day.date
+  const chartWidth = event.currentTarget.closest('.dcc-chart-inner').getBoundingClientRect().width
+  pointerPosition.value = { x: Math.max(110, Math.min(x(index) / width * chartWidth, chartWidth - 110)), y: 220 }
+}
+const tooltipStyle = computed(() => pointerPosition.value
+  ? { left: `${pointerPosition.value.x}px`, top: `${pointerPosition.value.y}px` }
+  : {})
 </script>
 
 <template>
   <article class="dcc-panel">
     <header class="dcc-header">
       <div>
-        <h3>Flujo financiero</h3>
+        <h3>Flujo de efectivo</h3>
         <p>Ingresos y gastos registrados por día · {{ days[0].date }} al {{ days[days.length - 1].date }}</p>
       </div>
       <label class="dcc-period">
@@ -70,6 +87,7 @@ function toggle(day) {
           <option :value="1">Mes seleccionado</option>
           <option :value="3">3 meses</option>
           <option :value="6">6 meses</option>
+          <option :value="12">12 meses</option>
         </select>
       </label>
     </header>
@@ -81,12 +99,12 @@ function toggle(day) {
         <div><span>Balance del período</span><strong>{{ currency(totalIncome - totalExpense) }}</strong></div>
       </div>
 
-      <div v-if="hasMovements" class="dcc-chart-scroll" @pointerleave="hovered = null">
+      <div v-if="hasMovements" class="dcc-chart-scroll" @pointerleave="hovered = null; pointerPosition = null">
         <div class="dcc-chart-inner">
         <svg :viewBox="`0 0 ${width} ${height}`" preserveAspectRatio="none" class="dcc-svg" role="group" aria-label="Gráfico diario de ingresos, gastos y balance acumulado desde el inicio del período. Selecciona un día con movimientos para ver su detalle.">
           <defs>
             <linearGradient :id="`${gradientId}-income`" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#0755a7" stop-opacity=".28" /><stop offset="100%" stop-color="#0755a7" stop-opacity=".03" />
+              <stop offset="0%" stop-color="#278962" stop-opacity=".16" /><stop offset="100%" stop-color="#278962" stop-opacity=".01" />
             </linearGradient>
             <linearGradient :id="`${gradientId}-expense`" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stop-color="#d32f2f" stop-opacity=".28" /><stop offset="100%" stop-color="#d32f2f" stop-opacity=".03" />
@@ -99,32 +117,32 @@ function toggle(day) {
           <line v-if="minAmount < 0" :x1="left" :x2="width - right" :y1="y(0)" :y2="y(0)" class="dcc-zero" />
           <path :d="paths.income.area" :fill="`url(#${gradientId}-income)`" />
           <path :d="paths.expense.area" :fill="`url(#${gradientId}-expense)`" />
-          <path :d="paths.income.line" class="dcc-line dcc-line-income" />
-          <path :d="paths.expense.line" class="dcc-line dcc-line-expense" />
-          <path :d="paths.balance" class="dcc-line dcc-line-balance" />
+          <path :d="paths.income.line" class="dcc-line dcc-line-income" :class="{ 'dcc-line-highlight': hoveredData }" />
+          <path :d="paths.expense.line" class="dcc-line dcc-line-expense" :class="{ 'dcc-line-highlight': hoveredData }" />
+          <path :d="paths.balance" class="dcc-line dcc-line-balance" :class="{ 'dcc-line-highlight': hoveredData }" />
           <g v-for="(day, index) in days" :key="day.date">
-            <rect :x="x(index) - plotWidth / Math.max(1, days.length - 1) / 2" :y="top" :width="plotWidth / Math.max(1, days.length - 1)" :height="plotHeight" fill="transparent" :class="{ 'dcc-hit': day.incomes.length || day.expenses.length }" :role="day.incomes.length || day.expenses.length ? 'button' : undefined" :tabindex="day.incomes.length || day.expenses.length ? 0 : undefined" :aria-hidden="day.incomes.length || day.expenses.length ? undefined : 'true'" :aria-label="`${day.date}: ingresos ${currency(day.income)}, gastos ${currency(day.expense)}, balance acumulado ${currency(day.balance)}. Ver detalle`" @pointerenter="hovered = day.date" @focus="hovered = day.date" @blur="hovered = null" @click="hovered = day.date; toggle(day)" @keydown.enter.prevent="toggle(day)" @keydown.space.prevent="toggle(day)" />
+            <rect :x="x(index) - plotWidth / Math.max(1, days.length - 1) / 2" :y="top" :width="plotWidth / Math.max(1, days.length - 1)" :height="plotHeight" fill="transparent" :class="{ 'dcc-hit': day.incomes.length || day.expenses.length }" :role="day.incomes.length || day.expenses.length ? 'button' : undefined" :tabindex="day.incomes.length || day.expenses.length ? 0 : undefined" :aria-hidden="day.incomes.length || day.expenses.length ? undefined : 'true'" :aria-label="`${day.date}: ingresos ${currency(day.income)}, gastos ${currency(day.expense)}, balance acumulado ${currency(day.balance)}. Ver detalle`" @pointerenter="followPointer($event, day)" @pointermove="followPointer($event, day)" @focus="focusDay($event, day, index)" @blur="hovered = null; pointerPosition = null" @click="hovered = day.date; toggle(day)" @keydown.enter.prevent="toggle(day)" @keydown.space.prevent="toggle(day)" />
           </g>
           <g v-if="hoveredData" aria-hidden="true" class="dcc-indicators">
             <line :x1="x(hoveredIndex)" :x2="x(hoveredIndex)" :y1="top" :y2="top + plotHeight" class="dcc-active-line" />
-            <circle :cx="x(hoveredIndex)" :cy="y(hoveredData.income)" r="4" class="dcc-point-income" />
-            <circle :cx="x(hoveredIndex)" :cy="y(hoveredData.expense)" r="4" class="dcc-point-expense" />
-            <circle :cx="x(hoveredIndex)" :cy="y(hoveredData.balance)" r="4" class="dcc-point-balance" />
+            <circle :cx="x(hoveredIndex)" :cy="y(hoveredData.income)" r="10" class="dcc-halo-income" /><circle :cx="x(hoveredIndex)" :cy="y(hoveredData.income)" r="5" class="dcc-point-income" />
+            <circle :cx="x(hoveredIndex)" :cy="y(hoveredData.expense)" r="10" class="dcc-halo-expense" /><circle :cx="x(hoveredIndex)" :cy="y(hoveredData.expense)" r="5" class="dcc-point-expense" />
+            <circle :cx="x(hoveredIndex)" :cy="y(hoveredData.balance)" r="10" class="dcc-halo-balance" /><circle :cx="x(hoveredIndex)" :cy="y(hoveredData.balance)" r="5" class="dcc-point-balance" />
           </g>
           <text v-for="label in labels" :key="label.index" :x="x(label.index)" :y="height - 13" :text-anchor="label.index === 0 ? 'start' : label.index === days.length - 1 ? 'end' : 'middle'" class="dcc-axis">{{ label.text }}</text>
         </svg>
-        <div v-if="hoveredData" class="dcc-tooltip" aria-hidden="true" :style="{ left: `clamp(110px, ${x(hoveredIndex) / width * 100}%, calc(100% - 110px))` }">
+        <div v-if="hoveredData && pointerPosition" class="dcc-tooltip" aria-hidden="true" :style="tooltipStyle">
           <strong>{{ hoveredData.date }}</strong>
           <div><span>Ingresos</span><b>{{ currency(hoveredData.income) }}</b></div>
           <div><span>Gastos</span><b>{{ currency(hoveredData.expense) }}</b></div>
           <div><span>Balance acumulado</span><b>{{ currency(hoveredData.balance) }}</b></div>
         </div>
+        <div class="dcc-legend dcc-legend-in-chart"><span><i class="income-dot"></i>Ingresos</span><span><i class="expense-dot"></i>Gastos</span><span><i class="balance-dot"></i>Balance acumulado</span></div>
         </div>
       </div>
       <div v-else class="dcc-empty">No hay ingresos ni gastos registrados en este período.</div>
 
-      <div class="dcc-legend"><span><i class="income-dot"></i>Ingresos</span><span><i class="expense-dot"></i>Gastos</span><span><i class="balance-dot"></i>Balance acumulado</span></div>
-      <p class="dcc-help">{{ hasMovements ? 'Pasa el cursor por el gráfico para ver cada día. Selecciona un día con movimientos para ver el detalle. El balance se acumula desde el inicio del período.' : 'Los movimientos aparecerán aquí cuando los registres.' }}</p>
+      <p v-if="!hasMovements" class="dcc-help">Los movimientos aparecerán aquí cuando los registres.</p>
 
       <div v-if="activeData" class="dcc-detail">
         <div class="dcc-detail-head"><strong>Movimientos del {{ activeData.date }}</strong><q-btn flat dense round icon="close" size="sm" aria-label="Cerrar desglose" @click="active = null" /></div>
@@ -139,7 +157,7 @@ function toggle(day) {
 </template>
 
 <style scoped>
-.dcc-panel { overflow:hidden; border:1px solid #cfe4ef; border-radius:14px; background:#f1f8fc; color:#1a314b; box-shadow:0 12px 30px #18253b12; }
+.dcc-panel { overflow:hidden; border:1px solid #e7edf2; border-radius:16px; background:#fff; color:#1a314b; box-shadow:0 2px 12px #18253b0a; }
 .dcc-header { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:22px 24px; border-bottom:1px solid #cfe4ef; }
 .dcc-header h3 { margin:0; font-size:17px; line-height:1.3; font-weight:700; }
 .dcc-header p { margin:5px 0 0; color:#52677f; font-size:13px; }
@@ -157,23 +175,26 @@ function toggle(day) {
 .dcc-grid { stroke:#d3dfed; stroke-width:1; }
 .dcc-zero { stroke:#657b91; stroke-width:1; stroke-dasharray:4 4; }
 .dcc-axis { fill:#50657c; font-size:11px; }
-.dcc-line { fill:none; stroke-width:1.6; vector-effect:non-scaling-stroke; pointer-events:none; }
-.dcc-line-income { stroke:#0755a7; }
+.dcc-line { fill:none; stroke-width:1.6; vector-effect:non-scaling-stroke; pointer-events:none; transition:stroke-width .2s ease,filter .2s ease; }
+.dcc-line-highlight { stroke-width:2.6; filter:drop-shadow(0 2px 3px #173f5e38); }
+.dcc-line-income { stroke:#278962; }
 .dcc-line-expense { stroke:#d32f2f; }
-.dcc-line-balance { stroke:#16804a; stroke-width:2; }
+.dcc-line-balance { stroke:#0755a7; stroke-width:2; }
 .dcc-hit { cursor:pointer; }
 .dcc-active-line { stroke:#52677f; stroke-width:1; stroke-dasharray:4 4; pointer-events:none; }
 .dcc-indicators { pointer-events:none; }
 .dcc-indicators circle { stroke:#f1f8fc; stroke-width:1.5; vector-effect:non-scaling-stroke; }
-.dcc-point-income { fill:#0755a7; }.dcc-point-expense { fill:#d32f2f; }.dcc-point-balance { fill:#16804a; }
-.dcc-tooltip { position:absolute; top:12px; z-index:1; width:220px; max-width:100%; transform:translateX(-50%); padding:12px; border:1px solid #b9cce0; border-radius:9px; background:#fff; box-shadow:0 8px 24px #2947672b; pointer-events:none; font-size:12px; }
+.dcc-point-income { fill:#278962; }.dcc-point-expense { fill:#d32f2f; }.dcc-point-balance { fill:#0755a7; }
+.dcc-halo-income { fill:#278962; opacity:.18; }.dcc-halo-expense { fill:#d32f2f; opacity:.18; }.dcc-halo-balance { fill:#0755a7; opacity:.18; }
+.dcc-tooltip { position:absolute; z-index:1; width:220px; max-width:100%; transform:translate(-50%, -100%); padding:12px; border:1px solid #b9cce0; border-radius:9px; background:#fff; box-shadow:0 8px 24px #2947672b; pointer-events:none; font-size:12px; }
 .dcc-tooltip > strong { display:block; margin-bottom:8px; color:#1a314b; }
 .dcc-tooltip div { display:flex; align-items:baseline; justify-content:space-between; gap:10px; padding:3px 0; }
 .dcc-tooltip span { color:#52677f; }.dcc-tooltip b { text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .dcc-legend { display:flex; justify-content:center; gap:24px; margin-top:4px; font-size:12px; }
+.dcc-legend-in-chart { position:static; margin-top:4px; }
 .dcc-legend span { display:flex; align-items:center; gap:7px; }
 .dcc-legend i { display:block; width:9px; height:9px; border-radius:2px; }
-.income-dot { background:#0755a7; }.expense-dot { background:#d32f2f; }.balance-dot { background:#16804a; }
+.income-dot { background:#278962; }.expense-dot { background:#d32f2f; }.balance-dot { background:#0755a7; }
 .dcc-help { margin:12px 0 0; color:#52677f; font-size:12px; text-align:center; }
 .dcc-empty { display:grid; place-items:center; min-height:190px; color:#52677f; text-align:center; font-size:14px; }
 .dcc-detail { margin-top:18px; border:1px solid #cfe4ef; border-radius:10px; overflow:hidden; background:#fff; }
@@ -181,5 +202,7 @@ function toggle(day) {
 .dcc-detail-body { padding:10px 14px 14px; }.kind-label { margin:10px 0 5px; color:#0753a2; font-size:10px; font-weight:700; letter-spacing:.08em; }
 .mv-row { display:flex; justify-content:space-between; gap:12px; padding:3px 0; font-size:13px; }.mv-row span { overflow-wrap:anywhere; }.mv-row strong { white-space:nowrap; }
 .mv-balance { border-top:1px solid #cfe4ef; margin-top:10px; padding-top:10px; }
-@media (max-width:600px) { .dcc-header { align-items:flex-start; flex-direction:column; padding:18px; }.dcc-content { padding:18px; }.dcc-totals { gap:14px 24px; }.dcc-chart-inner { min-width:580px; }.dcc-svg { height:260px; }.dcc-legend { flex-wrap:wrap; }.dcc-help { text-align:left; } }
+@media (max-width:600px) { .dcc-header { align-items:flex-start; flex-direction:column; padding:18px; }.dcc-content { padding:18px; }.dcc-totals { gap:14px 24px; }.dcc-chart-inner { min-width:580px; }.dcc-svg { height:260px; }.dcc-legend { flex-wrap:wrap; }.dcc-legend-in-chart { top:264px; }.dcc-help { text-align:left; } }
+@media (max-width:600px) { .dcc-header { flex-direction:row; align-items:center; gap:8px; padding:14px; }.dcc-header p { display:none; }.dcc-content { padding:14px; }.dcc-totals { gap:8px 14px; } }
+@media(prefers-reduced-motion:reduce){.dcc-line{transition:none}}
 </style>
