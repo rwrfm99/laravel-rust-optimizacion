@@ -15,11 +15,11 @@ COPY . .
 ARG VITE_API_BASE_URL
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 RUN node -e "const fs=require('fs'); const u=new URL(process.env.VITE_API_BASE_URL); if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.pathname!=='/'||u.search||u.hash) throw Error('VITE_API_BASE_URL debe ser un origen HTTP(S)'); const p='capacitor.config.json'; const c=JSON.parse(fs.readFileSync(p)); c.server.hostname=u.hostname; c.server.androidScheme=u.protocol.slice(0,-1); fs.writeFileSync(p,JSON.stringify(c,null,2))"
-RUN npm run build && npx cap sync android && cd src-capacitor/android && chmod +x gradlew && ./gradlew --no-daemon assembleDebug
+RUN npm run build && npx cap sync android && cd src-capacitor/android && sed -i 's/\r$//' gradlew && chmod +x gradlew && ./gradlew --no-daemon assembleDebug
 RUN cp src-capacitor/android/app/build/outputs/apk/debug/app-debug.apk public/nomia-familiar-android.apk && cp public/nomia-familiar-android.apk dist/nomia-familiar-android.apk
 
 FROM nginx:alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY docker-entrypoint-apk.sh /docker-entrypoint.d/40-copy-apk.sh
-RUN chmod +x /docker-entrypoint.d/40-copy-apk.sh
+RUN sed -i 's/\r$//' /docker-entrypoint.d/40-copy-apk.sh && chmod +x /docker-entrypoint.d/40-copy-apk.sh

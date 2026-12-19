@@ -11,7 +11,7 @@ COPY --from=build /app/database /app/database
 COPY --from=build /app/resources /app/resources
 COPY --from=build /app/public /app/public
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /app/storage && chown -R app:app /app/storage
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh && chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /app/storage && chown -R app:app /app/storage
 USER app
 EXPOSE 8000
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
