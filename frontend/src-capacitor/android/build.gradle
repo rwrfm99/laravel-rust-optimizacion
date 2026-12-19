@@ -3,8 +3,6 @@
 buildscript {
 
     repositories {
-        maven { url = 'https://maven.aliyun.com/repository/google' }
-        // Aliyun Google Maven is primary because dl.google.com is unavailable on this network.
         google()
         mavenCentral()
     }
@@ -21,7 +19,6 @@ apply from: "variables.gradle"
 
 allprojects {
     repositories {
-        maven { url = 'https://maven.aliyun.com/repository/google' }
         google()
         mavenCentral()
     }
