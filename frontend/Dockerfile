@@ -11,7 +11,13 @@ RUN case "$BUILD_APK" in true|false) ;; *) echo 'BUILD_APK debe ser true o false
 ENV ANDROID_HOME=/opt/android-sdk
 ENV PATH=${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools:${PATH}
 RUN if [ "$BUILD_APK" = true ]; then mkdir -p ${ANDROID_HOME}/cmdline-tools && wget -q https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip -O /tmp/android.zip && unzip -q /tmp/android.zip -d ${ANDROID_HOME}/cmdline-tools && mv ${ANDROID_HOME}/cmdline-tools/cmdline-tools ${ANDROID_HOME}/cmdline-tools/latest && rm /tmp/android.zip; fi
-RUN if [ "$BUILD_APK" = true ]; then yes | sdkmanager --licenses && sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'; fi
+RUN if [ "$BUILD_APK" = true ]; then \
+    export JAVA_TOOL_OPTIONS="-XX:ErrorFile=/tmp/hs_err_pid%p.log"; \
+    if ! (yes | sdkmanager --licenses && sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'); then \
+        for log in /tmp/hs_err_pid*.log; do if [ -f "$log" ]; then cat "$log"; fi; done; \
+        exit 1; \
+    fi; \
+    fi
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
