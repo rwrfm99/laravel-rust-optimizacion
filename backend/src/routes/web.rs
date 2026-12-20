@@ -5,6 +5,7 @@ use crate::http::handlers::{
     house_memberships, houses, loan_payments, loans, plan_lines, sessions, transactions, users,
 };
 use laravel::auth::Authenticate;
+use crate::http::middleware::audit::audit;
 use laravel::http::middleware::{LimitBody, PreventRequestForgery, Throttle, Timeout};
 use laravel::prelude::*;
 
@@ -19,7 +20,8 @@ pub fn routes(route: &mut Router) {
         .middleware(Authenticate::via::<BankingDeviceTokens>())
         .middleware(Throttle::per_minute(60).bucket("banking-ingest"))
         .without_middleware::<PreventRequestForgery>();
-    route.middleware(Authenticate).group(|route| {
+    route.middleware((Authenticate, audit)).group(|route| {
+        route.get("/api/admin/audit-events", crate::http::handlers::audit_events::index);
         route.get("/api/admin/backups/download", database_backups::index)
             .middleware(Throttle::per_minute(2).bucket("database-backup"));
         route.post("/api/admin/backups/restore", database_restores::store)

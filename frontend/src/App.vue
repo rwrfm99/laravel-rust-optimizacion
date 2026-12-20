@@ -5,6 +5,7 @@ import Nomenclators from './Nomenclators.vue'
 import HouseInvitations from './HouseInvitations.vue'
 import Banking from './Banking.vue'
 import AdminBackup from './AdminBackup.vue'
+import AdminAudit from './AdminAudit.vue'
 import ModuleHelp from './ModuleHelp.vue'
 import logo from './sp-system-logo.png'
 import { useQuasar } from 'quasar'
@@ -15,8 +16,8 @@ import { disconnectBankingSms, isBankingSmsAvailable } from './services/banking-
 // La URL absoluta se reserva para la app nativa, que no comparte el origen web.
 const API_BASE = Capacitor.isNativePlatform() ? (import.meta.env.VITE_API_BASE_URL || '') : ''
 
-const routePages = new Set(['inicio', 'movimientos', 'presupuestos', 'prestamos', 'deudas', 'financiamientos', 'bancos', 'casas', 'invitaciones', 'nomencladores', 'admin', 'salvas'])
-const adminPages = new Set(['admin', 'salvas'])
+const routePages = new Set(['inicio', 'movimientos', 'presupuestos', 'prestamos', 'deudas', 'financiamientos', 'bancos', 'casas', 'invitaciones', 'nomencladores', 'admin', 'salvas', 'auditoria'])
+const adminPages = new Set(['admin', 'salvas', 'auditoria'])
 function pageFromUrl() {
   const candidate = window.location.hash.match(/^#\/([^/?#]+)/)?.[1]
   return routePages.has(candidate) ? candidate : 'inicio'
@@ -57,7 +58,7 @@ const navigationGroups = [
   },
   {
     key: 'administracion', label: 'Administración', icon: 'admin_panel_settings', admin: true,
-    items: [{ key: 'admin', label: 'Usuarios y roles', icon: 'manage_accounts' }, { key: 'salvas', label: 'Salvas y restauración', icon: 'backup' }]
+    items: [{ key: 'admin', label: 'Usuarios y roles', icon: 'manage_accounts' }, { key: 'salvas', label: 'Salvas y restauración', icon: 'backup' }, { key: 'auditoria', label: 'Auditoría', icon: 'fact_check' }]
   }
 ]
 const creditPages = ['prestamos', 'deudas', 'financiamientos']
@@ -241,6 +242,7 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
       <Nomenclators v-if="user && page === 'nomencladores'" :api="api" />
       <Banking v-if="user && page === 'bancos'" :selected-house-id="selectedHouseId" :api="api" />
       <AdminBackup v-if="user && isAdmin && page === 'salvas'" :download="downloadDatabaseBackup" :restore="restoreDatabaseBackup" />
+      <AdminAudit v-if="user && isAdmin && page === 'auditoria'" :api="api" />
       <template v-if="!user"><div class="eyebrow"><span></span> TU ESPACIO DE TRABAJO</div><h1>Todo comienza aquí<span class="accent">.</span></h1><p class="lead">Organiza las finanzas de tus casas en un espacio privado.</p>
         <q-banner v-if="registrationPending" class="message success-message" rounded>Tu cuenta se creó y está pendiente de activación por un administrador. Podrás iniciar sesión cuando se active.</q-banner>
         <div class="welcome-card"><div class="welcome-icon"><q-icon name="waving_hand" size="28px" /></div><div><div class="card-kicker">BIENVENIDO</div><h2>{{ user ? `Hola, ${user.name}` : 'Bienvenido a tu panel' }}</h2><p>{{ user ? 'Tu sesión está activa. Usa el menú de usuario para acceder a las opciones disponibles.' : 'Inicia sesión para acceder a tu espacio de trabajo y a las herramientas disponibles.' }}</p>

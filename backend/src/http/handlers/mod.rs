@@ -1,4 +1,5 @@
 pub mod banking_balances;
+pub mod audit_events;
 pub mod banking_devices;
 pub mod banking_event_reviews;
 pub mod banking_sms_events;

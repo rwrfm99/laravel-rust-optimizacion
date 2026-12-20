@@ -1,4 +1,5 @@
 mod banking;
+mod audit_event;
 mod debt;
 mod finance;
 mod financing;
@@ -9,6 +10,7 @@ mod role;
 mod user;
 
 pub use banking::{BANKING_SMS_WRITE, BankAccount, BankingBalanceSnapshot, BankingDevice, BankingSmsEvent};
+pub use audit_event::AuditEvent;
 pub use debt::{Debt, DebtPayment};
 pub use finance::{
     Budget, House, HouseCurrency, HouseExchangeRate, HouseInvitation, HouseMembership, Transaction, TransactionEquivalent,
