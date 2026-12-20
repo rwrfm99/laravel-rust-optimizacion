@@ -1,4 +1,5 @@
 <script setup>
+import { dismissNotice } from './dismissNotice.js'
 import { computed, onMounted, reactive, ref } from 'vue'
 import ModuleHelp from './ModuleHelp.vue'
 import { currencyFlag } from './currencies.js'
@@ -49,6 +50,7 @@ async function removeElement(category, element) {
   await run(async () => { await props.api(`/categories/${category.id}/elements/${element.id}`, { method: 'DELETE' }); await load(); notice.value = 'Elemento eliminado.' })
 }
 onMounted(async () => { await run(load); loading.value = false })
+dismissNotice(notice)
 </script>
 
 <template>

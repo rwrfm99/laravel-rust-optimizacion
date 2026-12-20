@@ -1,4 +1,5 @@
 <script setup>
+import { dismissNotice } from './dismissNotice.js'
 import { computed, reactive, ref, watch } from 'vue'
 import { debtPayload, loanStatus, localDate, paymentLimit, paymentPayload } from './loans.js'
 import MovementForm from './MovementForm.vue'
@@ -187,6 +188,7 @@ watch(path, () => {
   notice.value = ''
   void load()
 }, { immediate: true })
+dismissNotice(notice)
 </script>
 
 <template>

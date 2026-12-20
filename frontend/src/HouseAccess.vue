@@ -1,4 +1,5 @@
 <script setup>
+import { dismissNotice } from './dismissNotice.js'
 import { computed, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({ api: { type: Function, required: true }, users: { type: Array, required: true } })
@@ -50,6 +51,7 @@ async function remove(membership) {
 }
 watch(selected, () => { notice.value = ''; void loadMembers() }, { flush: 'sync' })
 onMounted(loadHouses)
+dismissNotice(notice)
 </script>
 
 <template>

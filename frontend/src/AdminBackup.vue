@@ -1,4 +1,5 @@
 <script setup>
+import { dismissNotice } from './dismissNotice.js'
 import { ref } from 'vue'
 
 const props = defineProps({ download: { type: Function, required: true }, restore: { type: Function, default: null } })
@@ -21,6 +22,7 @@ async function restoreBackup() {
   catch (e) { confirmation.value = false; error.value = e.message || 'No se pudo restaurar la salva.' }
   finally { busy.value = false }
 }
+dismissNotice(notice)
 </script>
 
 <template>

@@ -1,4 +1,5 @@
 <script setup>
+import { dismissNotice } from './dismissNotice.js'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import Finance from './Finance.vue'
 import Nomenclators from './Nomenclators.vue'
@@ -171,6 +172,7 @@ onMounted(async () => {
   loading.value = false
 })
 onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
+dismissNotice(notice)
 </script>
 
 <template>
@@ -181,7 +183,7 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
         <button class="brand" @click="navigate('inicio')" aria-label="Ir al inicio">
           <img :src="logo" alt="SP System" class="brand-logo" />
         </button>
-        <div v-if="user" id="module-heading-target" class="navbar-module-heading">
+        <div v-show="user" id="module-heading-target" class="navbar-module-heading">
           <div v-if="isAdmin && page === 'admin'"><h1>Activación de usuarios</h1><p>Administra el acceso de las cuentas registradas.</p></div>
         </div>
 
@@ -195,7 +197,7 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
         </nav>
         <q-space />
 
-        <div v-if="user" id="house-selector-target" class="toolbar-house"></div>
+        <div v-show="user" id="house-selector-target" class="toolbar-house"></div>
 
         <q-btn v-if="!user" unelevated no-caps class="primary-button" icon="login" label="Iniciar sesión" :disable="loading" @click="openDialog('login')" />
         <q-btn v-else flat no-caps class="account-button" aria-label="Menú de usuario">

@@ -1,4 +1,5 @@
 <script setup>
+import { dismissNotice } from './dismissNotice.js'
 import { onMounted, reactive, ref, watch } from 'vue'
 
 const props = defineProps({ house: { type: Object, required: true }, api: { type: Function, required: true } })
@@ -96,6 +97,7 @@ onMounted(async () => {
   await run(load)
   loading.value = false
 })
+dismissNotice(notice)
 </script>
 
 <template>

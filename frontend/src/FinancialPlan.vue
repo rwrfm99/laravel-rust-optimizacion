@@ -1,4 +1,5 @@
 <script setup>
+import { dismissNotice } from './dismissNotice.js'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { PLAN_GROUPS, annualPlan, balanceBeforeMonth, financingPlan, monthlyActuals, parseCents, planCategories, summarizePlan } from './financialPlan.js'
 import DailyCashChart from './DailyCashChart.vue'
@@ -172,6 +173,7 @@ watch(() => props.section, section => { if (section === 'presupuestos' || sectio
 watch(month, () => { notice.value = ''; dialog.value = false })
 watch([month, loading, () => props.section], () => { void initializeMonth() })
 onMounted(() => { void load(); void loadDebts(); void loadFinancings() })
+dismissNotice(notice)
 </script>
 
 <template>

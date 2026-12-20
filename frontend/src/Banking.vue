@@ -1,4 +1,5 @@
 <script setup>
+import { dismissNotice } from './dismissNotice.js'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import ModuleHelp from './ModuleHelp.vue'
 import {
@@ -272,6 +273,7 @@ async function dismissEvent() { await run(async () => {
   dialog.value = ''; dismissForm.event = null; notice.value = 'Evento descartado; queda registrado en la auditoría.'
   await load()
 }) }
+dismissNotice(notice)
 </script>
 
 <template>

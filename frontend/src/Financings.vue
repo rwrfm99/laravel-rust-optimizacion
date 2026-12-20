@@ -1,4 +1,5 @@
 <script setup>
+import { dismissNotice } from './dismissNotice.js'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { parseCents } from './financialPlan.js'
 
@@ -74,6 +75,7 @@ async function save() {
 }
 watch(() => props.house.id, () => { version++; items.value = []; dialog.value = ''; notice.value = ''; void load() })
 onMounted(load)
+dismissNotice(notice)
 </script>
 
 <template>

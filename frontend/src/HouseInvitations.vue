@@ -1,4 +1,5 @@
 <script setup>
+import { dismissNotice } from './dismissNotice.js'
 import { onMounted, ref } from 'vue'
 import ModuleHelp from './ModuleHelp.vue'
 
@@ -37,6 +38,7 @@ async function respond(invitation, action) {
 onMounted(async () => {
   try { await load() } catch (e) { error.value = e.message } finally { loading.value = false }
 })
+dismissNotice(notice)
 </script>
 
 <template>

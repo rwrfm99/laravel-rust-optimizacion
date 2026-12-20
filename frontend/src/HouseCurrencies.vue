@@ -1,4 +1,5 @@
 <script setup>
+import { dismissNotice } from './dismissNotice.js'
 import { computed, ref, watch } from 'vue'
 import { localDate } from './loans.js'
 import { currencyFlag } from './currencies.js'
@@ -72,6 +73,7 @@ async function saveRate() {
   } catch (e) { if (houseId === props.house.id) error.value = e.message } finally { busy.value = false }
 }
 watch(() => props.house.id, load, { immediate: true })
+dismissNotice(notice)
 </script>
 
 <template>

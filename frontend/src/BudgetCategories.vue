@@ -1,4 +1,5 @@
 <script setup>
+import { dismissNotice } from './dismissNotice.js'
 import { computed, ref, watch } from 'vue'
 import { budgetCategories, parseBudgetAmount } from './budgetCategories.js'
 
@@ -64,6 +65,7 @@ async function save() {
 }
 
 watch(() => props.month, () => { notice.value = ''; dialog.value = false })
+dismissNotice(notice)
 </script>
 
 <template>

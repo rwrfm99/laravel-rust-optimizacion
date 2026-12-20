@@ -1,4 +1,5 @@
 <script setup>
+import { dismissNotice } from './dismissNotice.js'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import HouseProfile from './HouseProfile.vue'
 import ElectricityEstimate from './ElectricityEstimate.vue'
@@ -109,6 +110,7 @@ async function loadInitial() {
   try {
     const [catalogData, countryData, currencyData] = await Promise.all([props.api('/catalog'), props.api('/countries'), props.api('/currencies')]); catalog.value = catalogData.categories; countries.value = countryData.countries; currencyCatalog.value = currencyData.currencies
     await loadHouses(); housesLoaded.value = true
+    if (selected.value && houseLoadVersion === 0) await loadHouse()
   } catch (e) { error.value = `No se pudo cargar la información inicial. ${e.message}` }
   finally { loadingHouses.value = false }
 }
@@ -213,6 +215,7 @@ onMounted(() => {
   void loadInitial()
 })
 onUnmounted(() => window.removeEventListener('house-access-updated', refreshHouseAccess))
+dismissNotice(message)
 </script>
 
 <template>

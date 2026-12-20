@@ -8,6 +8,7 @@ pub struct AuditEvent {
     pub method: String,
     pub route: String,
     pub status: i32,
+    pub submitted_fields: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
