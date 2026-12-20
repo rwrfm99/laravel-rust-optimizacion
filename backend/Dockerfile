@@ -1,10 +1,14 @@
-FROM rust:1.99-bookworm AS build
+FROM ubuntu:24.04 AS build
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl build-essential pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
+ENV CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup
+ENV PATH=${CARGO_HOME}/bin:${PATH}
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.99
 WORKDIR /app
 COPY . .
 RUN cargo build --release --locked
 
-FROM debian:bookworm
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 && rm -rf /var/lib/apt/lists/* && useradd --create-home app
+FROM ubuntu:24.04
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3t64 && rm -rf /var/lib/apt/lists/* && useradd --create-home app
 WORKDIR /app
 COPY --from=build /app/target/release/laravel-rust-skeleton /usr/local/bin/app
 COPY --from=build /app/database /app/database
