@@ -8,7 +8,7 @@ COPY . .
 RUN cargo build --release --locked
 
 FROM ubuntu:24.04
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3t64 && rm -rf /var/lib/apt/lists/* && useradd --create-home app
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates libssl3t64 tzdata && rm -rf /var/lib/apt/lists/* && useradd --create-home app
 WORKDIR /app
 COPY --from=build /app/target/release/laravel-rust-skeleton /usr/local/bin/app
 COPY --from=build /app/database /app/database
