@@ -186,7 +186,7 @@ const tooltipStyle = computed(() => pointerPosition.value
 .dcc-indicators circle { stroke:#f1f8fc; stroke-width:1.5; vector-effect:non-scaling-stroke; }
 .dcc-point-income { fill:#278962; }.dcc-point-expense { fill:#d32f2f; }.dcc-point-balance { fill:#0755a7; }
 .dcc-halo-income { fill:#278962; opacity:.18; }.dcc-halo-expense { fill:#d32f2f; opacity:.18; }.dcc-halo-balance { fill:#0755a7; opacity:.18; }
-.dcc-tooltip { position:absolute; z-index:1; width:220px; max-width:100%; transform:translate(-50%, -100%); padding:12px; border:1px solid #b9cce0; border-radius:9px; background:#fff; box-shadow:0 8px 24px #2947672b; pointer-events:none; font-size:12px; }
+.dcc-tooltip { position:absolute; z-index:1; width:220px; max-width:100%; transform:translate(-50%, -100%); padding:12px; border:1px solid #b9cce0; border-radius:9px; background:rgba(255,255,255,.65); box-shadow:0 8px 24px #2947672b; pointer-events:none; font-size:12px; }
 .dcc-tooltip > strong { display:block; margin-bottom:8px; color:#1a314b; }
 .dcc-tooltip div { display:flex; align-items:baseline; justify-content:space-between; gap:10px; padding:3px 0; }
 .dcc-tooltip span { color:#52677f; }.dcc-tooltip b { text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }

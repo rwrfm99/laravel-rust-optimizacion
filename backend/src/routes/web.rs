@@ -1,11 +1,11 @@
 use crate::http::guards::BankingDeviceTokens;
 use crate::http::handlers::{
     bank_accounts, banking_balances, banking_devices, banking_event_reviews, banking_sms_events, budgets, catalog, categories,
-    countries, currencies, currency_settings, debt_payments, debts, elements, financing_payments, financings,
+    countries, currencies, currency_settings, database_backups, database_restores, debt_payments, debts, elements, financing_payments, financings,
     house_memberships, houses, loan_payments, loans, plan_lines, sessions, transactions, users,
 };
 use laravel::auth::Authenticate;
-use laravel::http::middleware::{PreventRequestForgery, Throttle};
+use laravel::http::middleware::{LimitBody, PreventRequestForgery, Throttle, Timeout};
 use laravel::prelude::*;
 
 pub fn routes(route: &mut Router) {
@@ -20,6 +20,10 @@ pub fn routes(route: &mut Router) {
         .middleware(Throttle::per_minute(60).bucket("banking-ingest"))
         .without_middleware::<PreventRequestForgery>();
     route.middleware(Authenticate).group(|route| {
+        route.get("/api/admin/backups/download", database_backups::index)
+            .middleware(Throttle::per_minute(2).bucket("database-backup"));
+        route.post("/api/admin/backups/restore", database_restores::store)
+            .middleware((LimitBody::megabytes(256), Timeout::none(), Throttle::per_minute(2).bucket("database-restore")));
         route.get("/api/houses/{house}/bank-accounts", bank_accounts::index);
         route.post("/api/houses/{house}/bank-accounts", bank_accounts::store);
         route.put("/api/houses/{house}/bank-accounts/{bank_account}", bank_accounts::update);

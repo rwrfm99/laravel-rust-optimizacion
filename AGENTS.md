@@ -2,6 +2,10 @@
 
 Esta aplicación gestiona información financiera por casa. Conserva la arquitectura existente: Vue 3 y Quasar en el frontend, Laravel para Rust y PostgreSQL en el backend.
 
+## Encabezados de páginas
+
+Las páginas autenticadas muestran su título principal junto al logo en la barra superior, usando el destino compartido `#module-heading-target` y el patrón de `teleport` de los módulos existentes. Mantén un único `h1` por página y comprueba que el título siga visible y legible en pantallas pequeñas. Evita duplicar el título dentro del contenido; usa encabezados secundarios para organizarlo.
+
 ## Especialidades
 
 Cuando la tarea abarque varias áreas independientes y el entorno permita delegar, coordina agentes especializados en las áreas pertinentes. El agente principal integra los cambios y verifica que las decisiones sean coherentes entre sí.

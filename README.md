@@ -105,6 +105,12 @@ La aplicación usa cookies de sesión, protección CSRF y limitación de intento
 
 El backend responde con 404 en `/` porque no tiene páginas ni rutas de negocio; abre el frontend en el puerto 5173. Tras modificar `backend/.env`, reinicia el servidor Rust para que lea la nueva configuración.
 
+## Salvas y restauración
+
+Las salvas contienen información sensible de todas las casas. La restauración está desactivada por defecto; para habilitarla, configura `BACKUP_RESTORE_DEDICATED_DATABASE=true` en el entorno del backend únicamente si `DATABASE_URL` apunta a una base dedicada exclusivamente a esta aplicación. Con Docker Compose, define la variable en el archivo `.env` del despliegue y reconstruye el backend. El backend requiere las herramientas `pg_dump`, `pg_restore` y `psql` compatibles con la versión de PostgreSQL.
+
+Restaurar elimina los datos actuales de todas las casas. Antes de hacerlo, detén las escrituras de todos los usuarios y servicios, guarda una salva actual y selecciona únicamente un archivo de confianza: PostgreSQL ejecuta instrucciones incluidas en la salva. Las sesiones pueden dejar de ser válidas. El límite del archivo es de 256 MiB; los demás proxies del despliegue también deben permitir ese tamaño y una operación prolongada.
+
 ## Aplicación Android
 
 La SPA también se distribuye como app Android híbrida (Capacitor 8) con una sección **Bancos** para sincronizar operaciones reconocidas por SMS de PAGOxMOVIL, siempre pendientes de revisión manual. Aplica la migración con `cargo run -- migrate` y compila la APK con `npm.cmd run android:apk` desde `frontend`. Documentación de compilación, pruebas, configuración y limitaciones: [APK_ANDROID.md](APK_ANDROID.md).

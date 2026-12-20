@@ -6,6 +6,8 @@ pub mod budgets;
 pub mod catalog;
 pub mod categories;
 pub mod countries;
+pub mod database_backups;
+pub mod database_restores;
 pub mod currencies;
 pub mod currency_settings;
 pub mod debt_payments;

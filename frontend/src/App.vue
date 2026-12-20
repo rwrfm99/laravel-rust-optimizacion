@@ -4,6 +4,7 @@ import Finance from './Finance.vue'
 import Nomenclators from './Nomenclators.vue'
 import HouseInvitations from './HouseInvitations.vue'
 import Banking from './Banking.vue'
+import AdminBackup from './AdminBackup.vue'
 import ModuleHelp from './ModuleHelp.vue'
 import logo from './sp-system-logo.png'
 import { useQuasar } from 'quasar'
@@ -14,8 +15,8 @@ import { disconnectBankingSms, isBankingSmsAvailable } from './services/banking-
 // La URL absoluta se reserva para la app nativa, que no comparte el origen web.
 const API_BASE = Capacitor.isNativePlatform() ? (import.meta.env.VITE_API_BASE_URL || '') : ''
 
-const routePages = new Set(['inicio', 'movimientos', 'presupuestos', 'prestamos', 'deudas', 'financiamientos', 'bancos', 'casas', 'invitaciones', 'nomencladores', 'admin'])
-const adminPages = new Set(['admin'])
+const routePages = new Set(['inicio', 'movimientos', 'presupuestos', 'prestamos', 'deudas', 'financiamientos', 'bancos', 'casas', 'invitaciones', 'nomencladores', 'admin', 'salvas'])
+const adminPages = new Set(['admin', 'salvas'])
 function pageFromUrl() {
   const candidate = window.location.hash.match(/^#\/([^/?#]+)/)?.[1]
   return routePages.has(candidate) ? candidate : 'inicio'
@@ -56,13 +57,13 @@ const navigationGroups = [
   },
   {
     key: 'administracion', label: 'Administración', icon: 'admin_panel_settings', admin: true,
-    items: [{ key: 'admin', label: 'Usuarios y roles', icon: 'manage_accounts' }]
+    items: [{ key: 'admin', label: 'Usuarios y roles', icon: 'manage_accounts' }, { key: 'salvas', label: 'Salvas y restauración', icon: 'backup' }]
   }
 ]
 const creditPages = ['prestamos', 'deudas', 'financiamientos']
-const expandedGroup = ref(page.value === 'admin' ? 'administracion' : ['casas', 'invitaciones', 'nomencladores'].includes(page.value) ? 'casas' : creditPages.includes(page.value) ? 'creditos' : 'finanzas')
+const expandedGroup = ref(adminPages.has(page.value) ? 'administracion' : ['casas', 'invitaciones', 'nomencladores'].includes(page.value) ? 'casas' : creditPages.includes(page.value) ? 'creditos' : 'finanzas')
 watch(page, target => {
-  expandedGroup.value = target === 'admin' ? 'administracion' : ['casas', 'invitaciones', 'nomencladores'].includes(target) ? 'casas' : creditPages.includes(target) ? 'creditos' : 'finanzas'
+  expandedGroup.value = adminPages.has(target) ? 'administracion' : ['casas', 'invitaciones', 'nomencladores'].includes(target) ? 'casas' : creditPages.includes(target) ? 'creditos' : 'finanzas'
 })
 const isAdmin = computed(() => user.value?.role === 'admin')
 const initials = computed(() => (user.value?.name || 'U').split(' ').slice(0, 2).map(x => x[0]).join('').toUpperCase())
@@ -78,6 +79,29 @@ async function api(path, options = {}) {
   if (!response.ok || !data) throw new Error((data?.errors && Object.values(data.errors).flat().join(' ')) || data?.message || 'No se pudo conectar con la API. Comprueba la URL del servidor y vuelve a intentarlo.')
   if (data.csrf_token) csrfToken.value = data.csrf_token
   return data
+}
+async function downloadDatabaseBackup() {
+  const response = await fetch(`${API_BASE}/api/admin/backups/download`, { credentials: API_BASE ? 'include' : 'same-origin', headers: { Accept: 'application/octet-stream' } })
+  if (!response.ok) throw new Error('No se pudo crear la salva. Comprueba el acceso de administrador y la configuración del servidor.')
+  const file = await response.blob()
+  const url = URL.createObjectURL(file)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `salva-postgresql-${new Date().toISOString().slice(0, 10)}.dump`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+}
+async function restoreDatabaseBackup(file) {
+  const cookie = document.cookie.split('; ').find(x => x.startsWith('XSRF-TOKEN='))
+  const csrfHeader = csrfToken.value ? { 'X-CSRF-TOKEN': csrfToken.value } : { 'X-XSRF-TOKEN': cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : '' }
+  const response = await fetch(`${API_BASE}/api/admin/backups/restore`, { method: 'POST', credentials: API_BASE ? 'include' : 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/octet-stream', ...csrfHeader }, body: file })
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    throw new Error(data?.message || (response.status === 413 ? 'La salva supera el límite de 256 MiB.' : 'No se pudo restaurar la salva. Comprueba el archivo y la conexión.'))
+  }
+  window.location.reload()
 }
 async function run(action) {
   busy.value = true; error.value = ''; notice.value = ''
@@ -216,6 +240,7 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
       <HouseInvitations v-if="user && page === 'invitaciones'" :api="api" @accepted="invitationAccepted" />
       <Nomenclators v-if="user && page === 'nomencladores'" :api="api" />
       <Banking v-if="user && page === 'bancos'" :selected-house-id="selectedHouseId" :api="api" />
+      <AdminBackup v-if="user && isAdmin && page === 'salvas'" :download="downloadDatabaseBackup" :restore="restoreDatabaseBackup" />
       <template v-if="!user"><div class="eyebrow"><span></span> TU ESPACIO DE TRABAJO</div><h1>Todo comienza aquí<span class="accent">.</span></h1><p class="lead">Organiza las finanzas de tus casas en un espacio privado.</p>
         <q-banner v-if="registrationPending" class="message success-message" rounded>Tu cuenta se creó y está pendiente de activación por un administrador. Podrás iniciar sesión cuando se active.</q-banner>
         <div class="welcome-card"><div class="welcome-icon"><q-icon name="waving_hand" size="28px" /></div><div><div class="card-kicker">BIENVENIDO</div><h2>{{ user ? `Hola, ${user.name}` : 'Bienvenido a tu panel' }}</h2><p>{{ user ? 'Tu sesión está activa. Usa el menú de usuario para acceder a las opciones disponibles.' : 'Inicia sesión para acceder a tu espacio de trabajo y a las herramientas disponibles.' }}</p>
@@ -263,8 +288,9 @@ onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
 .navbar-module-heading h1 { margin: 0; color: #24354a; font-size: 16px; font-weight: 700; line-height: 1.25; letter-spacing: 0; }
 .navbar-module-heading p { margin: 3px 0 0; color: #6b7b8c; font-size: 11px; line-height: 1.3; }
 @media (min-width: 1201px) and (max-width: 1500px) { .navbar-module-heading { width: 150px; } .navbar-module-heading p { display: none; } }
-@media (max-width: 600px) { .navbar-module-heading { display: none; } }
+@media (max-width: 600px) { .navbar-module-heading { flex: 1 1 110px; width: auto; } .navbar-module-heading h1 { font-size: 13px; } .navbar-module-heading p { display: none; } }
 .navbar-module-heading .bank-navbar-heading p { display: block; }
+@media (max-width: 600px) { .navbar-module-heading .bank-navbar-heading p { display: none; } }
 .dashboard-page { padding-left: clamp(16px, 2.2vw, 32px); padding-right: clamp(16px, 2.2vw, 32px); }
 .dashboard-page .content { max-width: none; }
 .top-navigation { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 2px; white-space: nowrap; padding: 5px; background: #fff; border: 1px solid #e5edf4; border-radius: 999px; box-shadow: 0 2px 12px rgba(20, 56, 88, .04); }
