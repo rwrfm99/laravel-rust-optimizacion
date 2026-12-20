@@ -1,23 +1,17 @@
-ARG COMPILE_PLATFORM=linux/amd64
-FROM --platform=${COMPILE_PLATFORM} ubuntu:24.04 AS build
+FROM ubuntu:24.04 AS build
 ARG BUILD_APK=true
+ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
     && if [ "$BUILD_APK" = true ]; then apt-get install -y --no-install-recommends openjdk-21-jdk-headless wget unzip; fi \
     && rm -rf /var/lib/apt/lists/*
-RUN case "$(dpkg --print-architecture)" in amd64) arch=x64 ;; arm64) arch=arm64 ;; *) exit 1 ;; esac \
+RUN case "$TARGETARCH" in amd64) arch=x64 ;; arm64) arch=arm64 ;; *) exit 1 ;; esac \
     && curl -fsSL "https://nodejs.org/dist/v22.16.0/node-v22.16.0-linux-${arch}.tar.xz" | tar -xJ -C /usr/local --strip-components=1
 RUN case "$BUILD_APK" in true|false) ;; *) echo 'BUILD_APK debe ser true o false' >&2; exit 1 ;; esac \
-    && if [ "$BUILD_APK" = true ]; then test "$(dpkg --print-architecture)" = amd64 || { echo 'La compilación del APK requiere una etapa AMD64' >&2; exit 1; }; fi
+    && if [ "$BUILD_APK" = true ]; then apt-get update && apt-get install -y --no-install-recommends wget unzip ca-certificates && rm -rf /var/lib/apt/lists/*; fi
 ENV ANDROID_HOME=/opt/android-sdk
 ENV PATH=${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools:${PATH}
 RUN if [ "$BUILD_APK" = true ]; then mkdir -p ${ANDROID_HOME}/cmdline-tools && wget -q https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip -O /tmp/android.zip && unzip -q /tmp/android.zip -d ${ANDROID_HOME}/cmdline-tools && mv ${ANDROID_HOME}/cmdline-tools/cmdline-tools ${ANDROID_HOME}/cmdline-tools/latest && rm /tmp/android.zip; fi
-RUN if [ "$BUILD_APK" = true ]; then \
-    export JAVA_TOOL_OPTIONS="-Xint -XX:ErrorFile=/tmp/hs_err_pid%p.log"; \
-    if ! (yes | sdkmanager --licenses && sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'); then \
-        for log in /tmp/hs_err_pid*.log; do if [ -f "$log" ]; then cat "$log"; fi; done; \
-        exit 1; \
-    fi; \
-    fi
+RUN if [ "$BUILD_APK" = true ]; then yes | sdkmanager --licenses >/dev/null && sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'; fi
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
