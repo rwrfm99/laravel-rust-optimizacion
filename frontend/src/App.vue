@@ -12,10 +12,17 @@ import logo from './sp-system-logo.png'
 import { useQuasar } from 'quasar'
 import { Capacitor } from '@capacitor/core'
 import { disconnectBankingSms, isBankingSmsAvailable } from './services/banking-sms.js'
+import { getDailyReminderLaunchRoute, getDailyReminderStatus, isDailyReminderAvailable, requestDailyReminderPermission, setDailyReminderEnabled } from './services/daily-reminder.js'
 
 // La web usa el mismo origen para compartir las cookies de sesión y CSRF.
 // La URL absoluta se reserva para la app nativa, que no comparte el origen web.
-const API_BASE = Capacitor.isNativePlatform() ? (import.meta.env.VITE_API_BASE_URL || '') : ''
+const isNativeApp = Capacitor.isNativePlatform()
+const serverStorageKey = 'nomia-api-server-url'
+const apiBase = ref('')
+const serverInput = ref('')
+const serverConfigured = ref(!isNativeApp)
+const dailyReminderEnabled = ref(false)
+const dailyReminderChoiceKey = 'nomia-daily-expense-reminder-choice'
 
 const routePages = new Set(['inicio', 'movimientos', 'presupuestos', 'prestamos', 'deudas', 'financiamientos', 'bancos', 'casas', 'invitaciones', 'nomencladores', 'admin', 'salvas', 'auditoria'])
 const adminPages = new Set(['admin', 'salvas', 'auditoria'])
@@ -75,7 +82,7 @@ async function api(path, options = {}) {
   const csrfHeader = csrfToken.value
     ? { 'X-CSRF-TOKEN': csrfToken.value }
     : { 'X-XSRF-TOKEN': cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : '' }
-  const response = await fetch(`${API_BASE}/api${path}`, { credentials: API_BASE ? 'include' : 'same-origin', ...options, headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...csrfHeader, ...options.headers } })
+  const response = await fetch(`${apiBase.value}/api${path}`, { credentials: apiBase.value ? 'include' : 'same-origin', ...options, headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...csrfHeader, ...options.headers } })
   const isJson = response.headers.get('content-type')?.toLowerCase().includes('application/json')
   const data = isJson ? await response.json().catch(() => null) : null
   if (!response.ok || !data) throw new Error((data?.errors && Object.values(data.errors).flat().join(' ')) || data?.message || 'No se pudo conectar con la API. Comprueba la URL del servidor y vuelve a intentarlo.')
@@ -83,7 +90,7 @@ async function api(path, options = {}) {
   return data
 }
 async function downloadDatabaseBackup() {
-  const response = await fetch(`${API_BASE}/api/admin/backups/download`, { credentials: API_BASE ? 'include' : 'same-origin', headers: { Accept: 'application/octet-stream' } })
+  const response = await fetch(`${apiBase.value}/api/admin/backups/download`, { credentials: apiBase.value ? 'include' : 'same-origin', headers: { Accept: 'application/octet-stream' } })
   if (!response.ok) throw new Error('No se pudo crear la salva. Comprueba el acceso de administrador y la configuración del servidor.')
   const file = await response.blob()
   const url = URL.createObjectURL(file)
@@ -98,7 +105,7 @@ async function downloadDatabaseBackup() {
 async function restoreDatabaseBackup(file) {
   const cookie = document.cookie.split('; ').find(x => x.startsWith('XSRF-TOKEN='))
   const csrfHeader = csrfToken.value ? { 'X-CSRF-TOKEN': csrfToken.value } : { 'X-XSRF-TOKEN': cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : '' }
-  const response = await fetch(`${API_BASE}/api/admin/backups/restore`, { method: 'POST', credentials: API_BASE ? 'include' : 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/octet-stream', ...csrfHeader }, body: file })
+  const response = await fetch(`${apiBase.value}/api/admin/backups/restore`, { method: 'POST', credentials: apiBase.value ? 'include' : 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/octet-stream', ...csrfHeader }, body: file })
   if (!response.ok) {
     const data = await response.json().catch(() => null)
     throw new Error(data?.message || (response.status === 413 ? 'La salva supera el límite de 256 MiB.' : 'No se pudo restaurar la salva. Comprueba el archivo y la conexión.'))
@@ -164,19 +171,106 @@ async function register() { await run(async () => {
 async function changeStatus(row) { await run(async () => {
   await api(`/users/${row.id}/status`, { method: 'PATCH', body: JSON.stringify({ active: !row.active }) }); await refresh(); notice.value = 'Estado de la cuenta actualizado.'
 }) }
+function normalizeServerUrl(value) {
+  const input = value.trim()
+  if (!input) throw new Error('Escribe la dirección del servidor.')
+  const url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(input) ? input : `http://${input}`)
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('Escribe una IP o un dominio con http:// o https:// y puerto opcional. No incluyas rutas.')
+  }
+  return url.origin
+}
+async function initializeDailyReminder() {
+  if (!isDailyReminderAvailable()) return
+  const status = await getDailyReminderStatus()
+  dailyReminderEnabled.value = status.enabled
+  const choice = localStorage.getItem(dailyReminderChoiceKey)
+  if (status.enabled || choice === 'disabled' || choice === 'denied') return
+  const permission = await requestDailyReminderPermission()
+  if (permission.granted) {
+    await setDailyReminderEnabled(true)
+    dailyReminderEnabled.value = true
+    localStorage.setItem(dailyReminderChoiceKey, 'enabled')
+  } else localStorage.setItem(dailyReminderChoiceKey, 'denied')
+}
+async function toggleDailyReminder() {
+  if (!isDailyReminderAvailable()) return
+  try {
+    if (dailyReminderEnabled.value) {
+      await setDailyReminderEnabled(false)
+      dailyReminderEnabled.value = false
+      localStorage.setItem(dailyReminderChoiceKey, 'disabled')
+      notice.value = 'Recordatorio diario desactivado.'
+      return
+    }
+    const permission = await requestDailyReminderPermission()
+    if (!permission.granted) throw new Error('Activa el permiso de notificaciones de Economia Familiar en los ajustes del teléfono.')
+    await setDailyReminderEnabled(true)
+    dailyReminderEnabled.value = true
+    localStorage.setItem(dailyReminderChoiceKey, 'enabled')
+    notice.value = 'Recibirás el recordatorio diario a las 8:00 p. m.'
+  } catch (e) { error.value = e?.message || 'No se pudo actualizar el recordatorio.' }
+}
+function openReminderRoute(event) {
+  if (event?.detail === 'movimientos') setPage('movimientos')
+}
+async function saveServer() {
+  busy.value = true; error.value = ''
+  try {
+    const url = normalizeServerUrl(serverInput.value)
+    const response = await fetch(`${url}/api/session`, { credentials: 'include', headers: { Accept: 'application/json' } })
+    const data = await response.json().catch(() => null)
+    if (!response.ok || !data || !Object.hasOwn(data, 'user')) throw new Error('El servidor respondió, pero no se reconoció la API de la aplicación.')
+    apiBase.value = isNativeApp ? url : ''
+    if (isNativeApp) localStorage.setItem(serverStorageKey, url)
+    serverConfigured.value = true
+    user.value = data.user
+    users.value = []
+    csrfToken.value = data.csrf_token || ''
+    dialog.value = ''
+    error.value = ''
+    if (user.value && adminPages.has(page.value) && !isAdmin.value) setPage('inicio', true)
+    await initializeDailyReminder().catch(() => {})
+  } catch (e) {
+    error.value = e instanceof TypeError ? 'No se pudo conectar. Revisa la dirección, la red y que el servidor permita la conexión de la app.' : e.message
+  } finally { busy.value = false; loading.value = false }
+}
 onMounted(async () => {
   window.addEventListener('popstate', restorePageFromUrl)
+  window.addEventListener('nomia-open-route', openReminderRoute)
+  const launchRoute = await getDailyReminderLaunchRoute().catch(() => null)
+  if (launchRoute && routePages.has(launchRoute)) setPage(launchRoute, true)
+  if (isNativeApp) {
+    const savedServer = localStorage.getItem(serverStorageKey) || ''
+    serverInput.value = savedServer
+    apiBase.value = savedServer
+    if (!savedServer) { loading.value = false; return }
+  }
   await run(async () => { user.value = (await api('/session')).user })
   if (user.value && adminPages.has(page.value) && !isAdmin.value) setPage('inicio', true)
   else if (user.value && page.value === 'admin') await run(refresh)
-  loading.value = false
+  await initializeDailyReminder().catch(() => {})
+  loading.value = false; serverConfigured.value = true
 })
-onUnmounted(() => window.removeEventListener('popstate', restorePageFromUrl))
+onUnmounted(() => {
+  window.removeEventListener('popstate', restorePageFromUrl)
+  window.removeEventListener('nomia-open-route', openReminderRoute)
+})
 dismissNotice(notice)
 </script>
 
 <template>
-  <q-layout view="hHh LpR fFf" class="app-shell">
+  <q-layout v-if="isNativeApp && !serverConfigured" view="hHh LpR fFf" class="app-shell">
+    <q-page-container><q-page class="server-setup-page"><q-card class="server-setup-card">
+      <img :src="logo" alt="SP System" class="server-setup-logo" />
+      <div class="eyebrow"><span></span> CONFIGURACIÓN INICIAL</div>
+      <h1>Conecta con tu servidor<span class="accent">.</span></h1>
+      <p class="lead">Escribe la dirección del servidor de tu organización. La guardaremos en este dispositivo y podrás cambiarla después.</p>
+      <q-banner v-if="error" class="message error-message" rounded>{{ error }}</q-banner>
+      <q-form class="form-stack" @submit="saveServer"><label>Dirección del servidor<q-input v-model="serverInput" outlined type="text" inputmode="url" placeholder="http://10.0.0.20:8080" autocomplete="url" autocapitalize="off" spellcheck="false" required /></label><div class="server-url-hint">Puedes escribir una IP o dominio, con puerto si hace falta. Ejemplo: <strong>http://10.11.9.2:8080</strong></div><q-btn type="submit" unelevated no-caps class="primary-button full-width" icon-right="arrow_forward" label="Probar y guardar servidor" :loading="busy" /></q-form>
+    </q-card></q-page></q-page-container>
+  </q-layout>
+  <q-layout v-else view="hHh LpR fFf" class="app-shell">
     <q-header class="topbar">
       <q-toolbar class="toolbar">
         <q-btn v-if="user" flat round dense icon="menu" aria-label="Abrir o cerrar menú" :aria-expanded="drawer" aria-controls="mobile-module-navigation" class="mobile-menu" @click="drawer = !drawer" />
@@ -197,6 +291,9 @@ dismissNotice(notice)
         </nav>
         <q-space />
 
+        <q-btn v-if="isNativeApp" flat no-caps icon="dns" label="Servidor" aria-label="Cambiar servidor" @click="openDialog('server'); serverInput = apiBase" />
+        <q-btn v-if="isNativeApp && isDailyReminderAvailable()" flat round dense :icon="dailyReminderEnabled ? 'notifications_active' : 'notifications_none'" :color="dailyReminderEnabled ? 'primary' : 'grey-7'" aria-label="Activar o desactivar el recordatorio diario" @click="toggleDailyReminder"><q-tooltip>Recordatorio diario a las 8:00 p. m. — {{ dailyReminderEnabled ? 'activado' : 'desactivado' }}</q-tooltip></q-btn>
+
         <div v-show="user" id="house-selector-target" class="toolbar-house"></div>
 
         <q-btn v-if="!user" unelevated no-caps class="primary-button" icon="login" label="Iniciar sesión" :disable="loading" @click="openDialog('login')" />
@@ -208,6 +305,7 @@ dismissNotice(notice)
             <q-separator />
             <q-list padding style="min-width:200px">
               <q-item clickable v-close-popup @click="navigate('inicio')"><q-item-section avatar><q-icon name="home" /></q-item-section><q-item-section>Inicio</q-item-section></q-item>
+              <q-item v-if="isNativeApp" clickable v-close-popup @click="toggleDailyReminder"><q-item-section avatar><q-icon :name="dailyReminderEnabled ? 'notifications_active' : 'notifications_none'" /></q-item-section><q-item-section><q-item-label>Recordatorio diario</q-item-label><q-item-label caption>{{ dailyReminderEnabled ? 'Activado · 8:00 p. m.' : 'Desactivado' }}</q-item-label></q-item-section></q-item>
               <q-item v-if="isAdmin" clickable v-close-popup @click="admin"><q-item-section avatar><q-icon name="manage_accounts" /></q-item-section><q-item-section>Administrar usuarios</q-item-section></q-item>
               <q-separator spaced />
               <q-item clickable v-close-popup @click="signOut"><q-item-section avatar><q-icon name="logout" /></q-item-section><q-item-section>Cerrar sesión</q-item-section></q-item>
@@ -259,15 +357,17 @@ dismissNotice(notice)
       <footer v-if="user" class="app-footer"><div class="app-footer-content"><q-icon name="lock_outline" size="17px" /> Acceso por casa</div></footer>
     </q-page-container>
 
-    <q-dialog :model-value="!!dialog" @update:model-value="v => { if (!v) dialog = '' }"><q-card class="dialog-card"><q-card-section class="dialog-header"><div><div class="card-kicker">{{ dialog === 'login' ? 'BIENVENIDO DE NUEVO' : 'CUENTA PERSONAL' }}</div><h2>{{ dialog === 'login' ? 'Iniciar sesión' : 'Crear cuenta' }}</h2><p>{{ dialog === 'login' ? 'Introduce tus datos para continuar.' : 'El administrador activará tu cuenta para que puedas comenzar.' }}</p></div><q-btn flat round dense icon="close" @click="dialog = ''" /></q-card-section><q-card-section><q-banner v-if="error" class="dialog-error" rounded>{{ error }}</q-banner>
+    <q-dialog :model-value="!!dialog" @update:model-value="v => { if (!v) dialog = '' }"><q-card class="dialog-card"><q-card-section class="dialog-header"><div><div class="card-kicker">{{ dialog === 'server' ? 'CONEXIÓN' : dialog === 'login' ? 'BIENVENIDO DE NUEVO' : 'CUENTA PERSONAL' }}</div><h2>{{ dialog === 'server' ? 'Cambiar servidor' : dialog === 'login' ? 'Iniciar sesión' : 'Crear cuenta' }}</h2><p>{{ dialog === 'server' ? 'La dirección se guarda solo en este dispositivo.' : dialog === 'login' ? 'Introduce tus datos para continuar.' : 'El administrador activará tu cuenta para que puedas comenzar.' }}</p></div><q-btn flat round dense icon="close" @click="dialog = ''" /></q-card-section><q-card-section><q-banner v-if="error" class="dialog-error" rounded>{{ error }}</q-banner>
+      <q-form v-if="dialog === 'server'" class="form-stack" @submit="saveServer"><label>Dirección del servidor<q-input v-model="serverInput" outlined type="text" inputmode="url" placeholder="http://10.0.0.20:8080" autocomplete="url" autocapitalize="off" spellcheck="false" required /></label><q-btn type="submit" unelevated no-caps class="primary-button full-width" label="Probar y guardar" :loading="busy" /></q-form>
       <q-form v-if="dialog === 'login'" class="form-stack" @submit="signIn"><label>Correo electrónico<q-input v-model="login.email" outlined type="email" autocomplete="username" required /></label><label>Contraseña<q-input v-model="login.password" outlined type="password" autocomplete="current-password" required /></label><q-btn type="submit" unelevated no-caps class="primary-button full-width" label="Entrar" :loading="busy" /></q-form>
-      <q-form v-else class="form-stack" @submit="register"><label>Nombre<q-input v-model="registration.name" outlined maxlength="255" autocomplete="name" required /></label><label>Correo electrónico<q-input v-model="registration.email" outlined type="email" maxlength="255" autocomplete="email" required /></label><label>Contraseña<q-input v-model="registration.password" outlined type="password" autocomplete="new-password" minlength="6" hint="Mínimo 6 caracteres: incluye mayúscula, minúscula, número y carácter especial. Sin límite máximo." required /></label><q-btn type="submit" unelevated no-caps class="primary-button full-width" label="Crear cuenta" :loading="busy" /></q-form>
+      <q-form v-else-if="dialog === 'register'" class="form-stack" @submit="register"><label>Nombre<q-input v-model="registration.name" outlined maxlength="255" autocomplete="name" required /></label><label>Correo electrónico<q-input v-model="registration.email" outlined type="email" maxlength="255" autocomplete="email" required /></label><label>Contraseña<q-input v-model="registration.password" outlined type="password" autocomplete="new-password" minlength="6" hint="Mínimo 6 caracteres: incluye mayúscula, minúscula, número y carácter especial. Sin límite máximo." required /></label><q-btn type="submit" unelevated no-caps class="primary-button full-width" label="Crear cuenta" :loading="busy" /></q-form>
     </q-card-section></q-card></q-dialog>
   </q-layout>
 </template>
 
 <style>
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;600;700;800&display=swap');
+.server-setup-page{min-height:100vh;display:grid;place-items:center;padding:28px 18px;background:radial-gradient(circle at 15% 0%,#dff2fb 0,transparent 34%),#f2f7fb}.server-setup-card{width:min(100%,520px);padding:clamp(24px,6vw,44px);border:1px solid #dce9f4;border-radius:22px;box-shadow:0 20px 60px #12375b12}.server-setup-logo{display:block;width:78px;height:68px;object-fit:contain;margin:0 auto 22px}.server-setup-card h1{font-size:clamp(29px,7vw,39px);margin:13px 0 0}.server-setup-card .lead{margin:12px 0 26px}.server-setup-card .form-stack{gap:13px}.server-url-hint{font-size:12px;line-height:1.55;color:#61758a}.server-url-hint strong{color:#244767;overflow-wrap:anywhere}
 @media (max-width: 600px) {
   .topbar .toolbar { height: auto; min-height: 60px; padding: 8px 14px 10px; gap: 8px; flex-wrap: wrap; }
   .toolbar .brand { font-size: 19px; }

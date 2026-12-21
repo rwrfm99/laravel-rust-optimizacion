@@ -26,7 +26,11 @@ Configura `BUILD_APK=true` en `.env` para compilar una APK **debug** junto con l
 
 En Raspberry Pi u otro equipo donde no quieras compilar Android, configura `BUILD_APK=false` y ejecuta `docker compose up --build -d`. La web se compila sin Android SDK ni Gradle. Si quieres ofrecer una APK compilada en otro equipo, cópiala como `frontend/public/nomia-familiar-android.apk` y reinicia el frontend con `docker compose restart frontend`; si no existe, la descarga responderá con error 404. No uses `DOCKER_DEFAULT_PLATFORM=linux/amd64` para esta instalación ARM.
 
-La URL de API se incorpora a la APK durante la compilación. La opción recomendada es `PUBLIC_URL`: nginx sirve la web y reenvía `/api` al backend dentro de la red Docker, sin publicar el puerto 8000 del backend en el host. `APK_API_URL` permite cambiar el origen si hace falta. El teléfono debe poder acceder a la dirección elegida. Para HTTP en red local, usa el mismo host para la APK y la web y deja `SESSION_SAME_SITE=lax`, de modo que las cookies de sesión sean de mismo sitio. Consulta [APK_ANDROID.md](APK_ANDROID.md) para conocer las limitaciones móviles y de SMS.
+En la APK, la pantalla inicial solicita la dirección del servidor y la guarda en el dispositivo; se puede cambiar desde el botón **Servidor**. La API debe responder en `/api/session` y permitir el origen `http://localhost` de la app en CORS. Para servidores remotos, usa HTTPS y configura las cookies de sesión para solicitudes entre orígenes. En Docker, nginx reenvía `/api` al backend dentro de la red Docker, sin publicar el puerto 8000 en el host.
+
+En Android, la app puede enviar un recordatorio local diario a las 20:00 para registrar gastos. Solicita permiso de notificaciones la primera vez; se puede activar o desactivar con el icono de campana. Al tocarlo, abre Movimientos. Android puede retrasar avisos durante restricciones de batería.
+
+En **Bancos**, la APK incluye una consulta de saldo USSD de solo lectura. El usuario debe autenticar antes su banca móvil, conceder el permiso de llamada y usar como SIM predeterminada la línea registrada. La respuesta se muestra localmente y no se guarda ni se envía al backend.
 
 Para detener los servicios usa `docker compose down`; el volumen de la base se conserva. `docker compose down -v` elimina también los datos y debe usarse solo si se desea borrar la base.
 

@@ -56,4 +56,4 @@ export async function disconnectBankingSms() {
 // Base del API para el worker nativo: la URL pública configurada en compilación
 // o, si la app se sirve desde un servidor de desarrollo, el origen actual.
 export const bankingSmsApiBaseUrl = () =>
-  import.meta.env.VITE_API_BASE_URL || window.location.origin
+  (Capacitor.isNativePlatform() && localStorage.getItem('nomia-api-server-url')) || window.location.origin

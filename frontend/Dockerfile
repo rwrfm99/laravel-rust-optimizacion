@@ -18,7 +18,7 @@ RUN npm ci
 COPY . .
 ARG VITE_API_BASE_URL
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
-RUN node -e "const fs=require('fs'); const u=new URL(process.env.VITE_API_BASE_URL); if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.pathname!=='/'||u.search||u.hash) throw Error('VITE_API_BASE_URL debe ser un origen HTTP(S)'); const p='capacitor.config.json'; const c=JSON.parse(fs.readFileSync(p)); c.server.hostname=u.hostname; c.server.androidScheme=u.protocol.slice(0,-1); fs.writeFileSync(p,JSON.stringify(c,null,2))"
+RUN node -e "const fs=require('fs'); const u=new URL(process.env.VITE_API_BASE_URL); if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.pathname!=='/'||u.search||u.hash) throw Error('VITE_API_BASE_URL debe ser un origen HTTP(S)'); const p='capacitor.config.json'; const c=JSON.parse(fs.readFileSync(p)); c.server.hostname='localhost'; c.server.androidScheme='http'; fs.writeFileSync(p,JSON.stringify(c,null,2))"
 RUN npm run build && if [ "$BUILD_APK" = true ]; then npx cap sync android; fi
 RUN --mount=type=cache,target=/root/.gradle,sharing=locked \
     if [ "$BUILD_APK" = true ]; then cd src-capacitor/android && sed -i 's/\r$//' gradlew && chmod +x gradlew \
