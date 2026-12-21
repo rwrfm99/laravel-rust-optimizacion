@@ -26,7 +26,7 @@ import com.getcapacitor.annotation.PermissionCallback;
 })
 public class BankingUssdPlugin extends Plugin {
     private static final String PERMISSION_ALIAS = "banking-ussd";
-    private static final String BALANCE_CODE = "*444*46#";
+    private static final String BALANCE_CODE = "*444*58#";
 
     @PluginMethod
     public void authenticate(PluginCall call) {
