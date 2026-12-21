@@ -14,3 +14,8 @@ export async function queryBankBalanceUssd() {
   if (!isBankingUssdAvailable()) throw new Error('La consulta por USSD solo está disponible en Android.')
   return BankingUssd.queryBalance()
 }
+
+export async function authenticateBankUssd(bankCode) {
+  if (!isBankingUssdAvailable()) throw new Error('La autenticación por USSD solo está disponible en Android.')
+  return BankingUssd.authenticate({ bankCode })
+}

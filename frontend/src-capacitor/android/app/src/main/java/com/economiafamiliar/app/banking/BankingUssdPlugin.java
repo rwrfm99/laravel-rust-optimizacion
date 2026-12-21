@@ -1,8 +1,10 @@
 package com.economiafamiliar.app.banking;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -25,6 +27,31 @@ import com.getcapacitor.annotation.PermissionCallback;
 public class BankingUssdPlugin extends Plugin {
     private static final String PERMISSION_ALIAS = "banking-ussd";
     private static final String BALANCE_CODE = "*444*46#";
+
+    @PluginMethod
+    public void authenticate(PluginCall call) {
+        String bankCode = call.getString("bankCode");
+        if (!("01".equals(bankCode) || "02".equals(bankCode) || "03".equals(bankCode))) {
+            call.reject("Selecciona un banco válido para autenticarte.");
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            call.reject("Concede el permiso de llamadas para autenticarte por USSD.");
+            return;
+        }
+        try {
+            String code = "*444*40*" + bankCode + "#";
+            Intent intent = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(code)));
+            getActivity().startActivity(intent);
+            JSObject result = new JSObject();
+            result.put("started", true);
+            call.resolve(result);
+        } catch (SecurityException error) {
+            call.reject("Android no autorizó la autenticación USSD.");
+        } catch (RuntimeException error) {
+            call.reject("No se pudo iniciar la autenticación USSD.");
+        }
+    }
 
     @PluginMethod
     public void requestPermission(PluginCall call) {

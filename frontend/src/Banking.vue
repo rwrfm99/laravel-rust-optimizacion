@@ -17,7 +17,7 @@ import {
 } from './services/banking-sms.js'
 import { formatDateTime, localDateFromIso, money, operationLabel, sourceLabel, statusInfo } from './bankingFormat.js'
 import { identifyCubanBank } from './bankIdentification.js'
-import { queryBankBalanceUssd, requestBankingUssdPermission } from './services/banking-ussd.js'
+import { authenticateBankUssd, queryBankBalanceUssd, requestBankingUssdPermission } from './services/banking-ussd.js'
 
 const props = defineProps({ api: { type: Function, required: true }, selectedHouseId: { type: [String, Number], default: null } })
 const selectedHouseId = computed(() => props.selectedHouseId)
@@ -39,7 +39,13 @@ const editingAccount = ref(null)
 const fincimexBalanceEvent = ref(null)
 const accountForm = reactive({ house: null, name: '', bank_code: 'BANMET', card_first6: '', card_last4: '' })
 const cardPrefix = ref('')
-const ussdResponse = ref(''), ussdUpdatedAt = ref('')
+const ussdResponse = ref(''), ussdUpdatedAt = ref(''), ussdAuthNotice = ref('')
+const ussdBankCode = ref('03')
+const ussdBankOptions = [
+  { label: 'Banco Metropolitano (BANMET)', value: '03' },
+  { label: 'BANDEC', value: '02' },
+  { label: 'Banco Popular de Ahorro (BPA)', value: '01' }
+]
 const bankFilter = ref(null), operationFilter = ref(null), accountFilter = ref(null)
 const visibleDevices = computed(() => devices.value.filter(device => Number(device.house_id) === Number(selectedHouseId.value)))
 const visibleEvents = computed(() => events.value.filter(event => Number(event.house_id) === Number(selectedHouseId.value)))
@@ -184,6 +190,13 @@ async function queryBalanceByUssd() { await run(async () => {
   ussdResponse.value = result.response.trim()
   ussdUpdatedAt.value = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }) }
+async function authenticateByUssd() { await run(async () => {
+  ussdAuthNotice.value = ''
+  const permission = await requestBankingUssdPermission()
+  if (!permission.granted) throw new Error('Se necesita permiso de llamadas para autenticarte por USSD.')
+  await authenticateBankUssd(ussdBankCode.value)
+  ussdAuthNotice.value = 'Completa la autenticación en la ventana USSD del operador. Al volver a esta app, pulsa “Consultar saldo”.'
+}) }
 async function linkDevice() { await run(async () => {
   const data = await props.api('/banking/devices', { method: 'POST', body: JSON.stringify({ name: linkForm.name, house_id: linkForm.house?.id ?? null }) })
   // El token viaja cifrado al plugin nativo; nunca se muestra en pantalla.
@@ -301,7 +314,7 @@ dismissNotice(notice)
     </q-banner>
 
     <div v-if="native" class="panel ussd-balance-panel">
-      <div class="panel-heading"><div><h2>Consultar saldo bancario</h2><p>Envía *444*46# desde la SIM de llamadas. Inicia sesión en la banca móvil antes de consultar; confirma con tu banco que admite este código.</p></div><q-btn unelevated no-caps color="primary" icon="dialpad" label="Consultar saldo por USSD" :loading="busy" @click="queryBalanceByUssd" /></div>
+      <div class="panel-heading"><div><h2>Consulta de saldo por USSD</h2><p>Autentícate primero en el banco desde esta app. El PIN se introduce en la ventana segura del operador.</p></div></div><q-select v-model="ussdBankCode" :options="ussdBankOptions" emit-value map-options outlined label="Banco de la SIM" class="ussd-bank-select" /><div class="ussd-actions"><q-btn outline no-caps color="primary" icon="lock_open" label="Autenticar en el banco" :loading="busy" @click="authenticateByUssd" /><q-btn unelevated no-caps color="primary" icon="dialpad" label="Consultar saldo" :loading="busy" @click="queryBalanceByUssd" /></div><q-banner v-if="ussdAuthNotice" class="info" role="status" rounded>{{ ussdAuthNotice }}</q-banner>
       <q-banner v-if="ussdResponse" class="success" role="status" rounded><template #avatar><q-icon name="account_balance_wallet" /></template><div><strong>Respuesta del banco · {{ ussdUpdatedAt }}</strong><pre class="ussd-response">{{ ussdResponse }}</pre><small>Esta respuesta solo se muestra en el dispositivo; no se guarda ni se envía a tu servidor.</small></div></q-banner>
       <p class="hint note">Requiere señal celular, la SIM bancaria seleccionada como SIM predeterminada de llamadas y Android 8 o posterior. La app no solicita ni guarda el PIN bancario.</p>
     </div>
