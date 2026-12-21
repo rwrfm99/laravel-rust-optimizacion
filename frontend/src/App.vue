@@ -11,6 +11,7 @@ import ModuleHelp from './ModuleHelp.vue'
 import logo from './sp-system-logo.png'
 import { useQuasar } from 'quasar'
 import { Capacitor } from '@capacitor/core'
+import { isNativeApiAvailable, nativeApiRequest } from './services/native-api.js'
 import { disconnectBankingSms, isBankingSmsAvailable } from './services/banking-sms.js'
 import { getDailyReminderLaunchRoute, getDailyReminderStatus, isDailyReminderAvailable, requestDailyReminderPermission, setDailyReminderEnabled } from './services/daily-reminder.js'
 
@@ -82,10 +83,18 @@ async function api(path, options = {}) {
   const csrfHeader = csrfToken.value
     ? { 'X-CSRF-TOKEN': csrfToken.value }
     : { 'X-XSRF-TOKEN': cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : '' }
-  const response = await fetch(`${apiBase.value}/api${path}`, { credentials: apiBase.value ? 'include' : 'same-origin', ...options, headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...csrfHeader, ...options.headers } })
-  const isJson = response.headers.get('content-type')?.toLowerCase().includes('application/json')
-  const data = isJson ? await response.json().catch(() => null) : null
-  if (!response.ok || !data) throw new Error((data?.errors && Object.values(data.errors).flat().join(' ')) || data?.message || 'No se pudo conectar con la API. Comprueba la URL del servidor y vuelve a intentarlo.')
+  const headers = { Accept: 'application/json', 'Content-Type': 'application/json', ...csrfHeader, ...options.headers }
+  let data, ok
+  if (isNativeApiAvailable() && apiBase.value) {
+    const result = await nativeApiRequest(`${apiBase.value}/api${path}`, { ...options, headers })
+    data = JSON.parse(result.body || 'null')
+    ok = result.status >= 200 && result.status < 300
+  } else {
+    const response = await fetch(`${apiBase.value}/api${path}`, { credentials: apiBase.value ? 'include' : 'same-origin', ...options, headers })
+    data = response.headers.get('content-type')?.toLowerCase().includes('application/json') ? await response.json().catch(() => null) : null
+    ok = response.ok
+  }
+  if (!ok || !data) throw new Error((data?.errors && Object.values(data.errors).flat().join(' ')) || data?.message || 'No se pudo conectar con la API. Comprueba la URL del servidor y vuelve a intentarlo.')
   if (data.csrf_token) csrfToken.value = data.csrf_token
   return data
 }
@@ -218,9 +227,17 @@ async function saveServer() {
   busy.value = true; error.value = ''
   try {
     const url = normalizeServerUrl(serverInput.value)
-    const response = await fetch(`${url}/api/session`, { credentials: 'include', headers: { Accept: 'application/json' } })
-    const data = await response.json().catch(() => null)
-    if (!response.ok || !data || !Object.hasOwn(data, 'user')) throw new Error('El servidor respondió, pero no se reconoció la API de la aplicación.')
+    let data, ok
+    if (isNativeApiAvailable()) {
+      const result = await nativeApiRequest(`${url}/api/session`, { headers: { Accept: 'application/json' } })
+      data = JSON.parse(result.body || 'null')
+      ok = result.status >= 200 && result.status < 300
+    } else {
+      const response = await fetch(`${url}/api/session`, { credentials: 'include', headers: { Accept: 'application/json' } })
+      data = await response.json().catch(() => null)
+      ok = response.ok
+    }
+    if (!ok || !data || !Object.hasOwn(data, 'user')) throw new Error('El servidor no devolvió una respuesta válida de la API.')
     apiBase.value = isNativeApp ? url : ''
     if (isNativeApp) localStorage.setItem(serverStorageKey, url)
     serverConfigured.value = true

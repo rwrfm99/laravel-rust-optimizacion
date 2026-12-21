@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BankingSmsPlugin.class);
         registerPlugin(BankingUssdPlugin.class);
         registerPlugin(DailyReminderPlugin.class);
+        registerPlugin(NativeApiPlugin.class);
         super.onCreate(savedInstanceState);
     }
 
